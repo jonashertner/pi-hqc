@@ -4,7 +4,7 @@ title: "pi-HQC: Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulat
 version: 1.0.0
 date-released: 2026-12-08
 url: "https://brave.new"
-repository-code: "https://github.com/brave-new-crypto/pi-hqc"
+repository-code: "https://github.com/jonashertner/pi-hqc"
 license:
   - Apache-2.0
   - MIT

@@ -1,10 +1,10 @@
 class PiVault < Formula
   desc "Triple-hybrid post-quantum file sealer (X25519 + ML-KEM-1024 + pi-HQC-256 + AES-256-GCM)"
   homepage "https://brave.new"
-  url "https://github.com/brave-new-crypto/pi-hqc/archive/refs/tags/v1.0.0.tar.gz"
+  url "https://github.com/jonashertner/pi-hqc/archive/refs/tags/v1.0.0.tar.gz"
   sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
   license any_of: ["Apache-2.0", "MIT"]
-  head "https://github.com/brave-new-crypto/pi-hqc.git", branch: "main"
+  head "https://github.com/jonashertner/pi-hqc.git", branch: "main"
 
   # Requires OpenSSL >= 3.5 (for NIST FIPS 203 ML-KEM-1024 EVP support)
   depends_on "openssl@3"
