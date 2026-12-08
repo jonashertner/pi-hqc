@@ -1,0 +1,55 @@
+cff-version: 1.2.0
+message: "If you use pi-HQC, the pi-hqc-lean Lean 4 formalization, libpihqc, or pi-vault in academic research, standards work, or software, please cite this work as below."
+title: "pi-HQC: Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulation with Machine-Checked Lean 4 Proofs and Triple-Hybrid Deployment"
+version: 1.0.0
+date-released: 2026-12-08
+url: "https://brave.new"
+repository-code: "https://github.com/brave-new-crypto/pi-hqc"
+license:
+  - Apache-2.0
+  - MIT
+  - CC0-1.0
+  - CC-BY-4.0
+authors:
+  - family-names: Hertner
+    given-names: Jonas
+    email: jonashertner@pm.me
+    orcid: "https://orcid.org/0009-0009-4575-8521"
+keywords:
+  - post-quantum cryptography
+  - code-based cryptography
+  - HQC
+  - pi-HQC
+  - decryption failure rate
+  - weak keys
+  - negative upper orthant dependence
+  - Lean 4
+  - formal verification
+  - constant-time C11
+  - hybrid KEM
+  - pi-vault
+abstract: >-
+  pi-HQC is a code-based Key Encapsulation Mechanism (KEM) that masks HQC's
+  ciphertext payload with a public, ciphertext-bound coordinate permutation
+  sampled via unbiased Lemire Fisher-Yates over W_det-sized primitive-root-2
+  prime rings with weight law w_r = w, w_e = 2*w. This repository unifies the
+  complete technical specification, the 4,071-line pure-kernel Lean 4.36.0
+  formalization certifying unconditional worst-case zero-weak-key DFR below
+  2^-129, 2^-192, and 2^-256 across NIST Levels 1, 3, and 5 (strictly standard
+  axioms [propext, Classical.choice, Quot.sound]), the zero-dependency
+  constant-time C11 reference library (libpihqc.a), the pi-vault triple-hybrid
+  file sealer (X25519 + ML-KEM-1024 + pi-HQC-256 + AES-256-GCM), reproducible
+  exact-rational Python audit scripts, Paper G, and open standards/governance
+  drafts under brave.new.
+preferred-citation:
+  type: article
+  title: "pi-HQC: Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulation with Machine-Checked Lean 4 Proofs and Triple-Hybrid Deployment"
+  authors:
+    - family-names: Hertner
+      given-names: Jonas
+      email: jonashertner@pm.me
+      orcid: "https://orcid.org/0009-0009-4575-8521"
+  year: 2026
+  month: 12
+  url: "https://brave.new"
+  notes: "Paper G; companion to hqc-dfr-lean (Paper F, Zenodo DOI 10.5281/zenodo.24956847)."

@@ -1,0 +1,37 @@
+# Lean 4 / Lake build outputs & packages (never commit!)
+lean/.lake/
+.lake/
+
+# C11 reference library & pi-vault build outputs
+c/src/*.o
+c/*.o
+c/*.a
+c/test_pihqc
+c/test_pihqc_asan
+c/test_pihqc_portable
+c/pi-vault
+c/pi-vault-asan
+c/*.dSYM/
+*.o
+*.a
+*.dSYM/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+
+# LaTeX auxiliary files (keep paper/pi_hqc_paper.tex and paper/pi_hqc_paper.pdf)
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+
+# OS / editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~

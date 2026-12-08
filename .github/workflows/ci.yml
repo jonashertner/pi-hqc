@@ -1,0 +1,205 @@
+name: pi-HQC Full Verification (C11, Python Exact-Rational, Lean 4.36.0)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  c-reference-and-pivault:
+    name: C11 (-Werror, Portable Fallback, ASan/UBSan) + pi-vault
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure OpenSSL >= 3.5 (FIPS 203 ML-KEM-1024)
+        run: |
+          brew install openssl@3 pkg-config
+          OSSL_PREFIX="$(brew --prefix openssl@3)"
+          echo "PKG_CONFIG_PATH=${OSSL_PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          "${OSSL_PREFIX}/bin/openssl" version
+
+      - name: Build and verify default hardware-accelerated C11 suite + pi-vault
+        working-directory: c
+        run: |
+          make clean
+          make all
+          make test
+
+      - name: Verify pure portable C11 fallback matches KATs bit-for-bit
+        working-directory: c
+        run: |
+          make test-portable
+
+      - name: Verify AddressSanitizer + UndefinedBehaviorSanitizer across test_pihqc and pi-vault
+        working-directory: c
+        run: |
+          make test-asan
+
+  python-exact-verification:
+    name: Python Exact-Fraction DFR, Pratt/Lucas Primes, Weak-Key Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Certify canonical and CompactPK primitive-root-2 primes
+        run: python3 scripts/certify_primes.py
+
+      - name: Verify exact Fraction DFR bounds and 16-metric ISD audit
+        run: python3 scripts/optimize_pihqc_params.py
+
+      - name: Reproduce concrete weak-key collapse in raw cyclic NIST HQC-128
+        run: python3 scripts/raw_hqc_weak_key_demo.py
+
+  lean4-formal-verification:
+    name: Lean 4.36.0 Pure-Kernel Proof & Axiom Footprint Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan and pinned Lean 4.36.0 toolchain
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Mathlib / PaperLib .lake artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            lean/.lake/packages
+            lean/.lake/build
+          key: lean4-pihqc-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json', 'lean/lakefile.toml') }}
+
+      - name: Build PiHqc library with warningAsError = true (0 errors, 0 warnings)
+        working-directory: lean
+        run: |
+          lean --version
+          lake build
+
+      - name: Static audit for forbidden tokens (sorry, axiom, native_decide, set_option)
+        working-directory: lean
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re, sys
+          files = [pathlib.Path("PiHqc.lean")] + sorted(pathlib.Path("PiHqc").glob("*.lean"))
+          forbidden = [
+              (r"\bsorry\b", "sorry"),
+              (r"^\s*(?:private\s+)?axiom\b", "custom axiom"),
+              (r"\bnative_decide\b", "native_decide"),
+              (r"^\s*set_option\b", "set_option"),
+          ]
+          bad = []
+          for f in files:
+              lines = f.read_text(encoding="utf-8").splitlines()
+              in_block = False
+              for idx, line in enumerate(lines, 1):
+                  code = line
+                  if "/-" in code:
+                      in_block = True
+                  if "-/" in code:
+                      in_block = False
+                      continue
+                  if in_block:
+                      continue
+                  code = code.split("--", 1)[0]
+                  for pat, label in forbidden:
+                      if re.search(pat, code):
+                          bad.append(f"{f}:{idx}: forbidden {label}: {line.strip()}")
+          if bad:
+              print("\n".join(bad))
+              sys.exit(1)
+          print(f"PASS: 0 forbidden tokens across {len(files)} Lean 4 modules.")
+          EOF
+
+      - name: Verify #print axioms strictly equals [propext, Classical.choice, Quot.sound]
+        working-directory: lean
+        run: |
+          OUT="$(lake env lean --stdin << 'EOF'
+          import PiHqc
+          #print axioms PiHqc.piHqc_decaps_error_cancel
+          #print axioms PiHqc.piHqc_error_weight_le
+          #print axioms PiHqc.permProb_pushforward_eq_weightSliceProb
+          #print axioms PiHqc.nuod_finset_disjoint_monotone
+          #print axioms PiHqc.all_ones_elim_odd_m
+          #print axioms PiHqc.piHqc_unconditional_mlDecoder_dfr
+          #print axioms PiHqc.piHqc128_certified
+          #print axioms PiHqc.piHqc192_certified
+          #print axioms PiHqc.piHqc256_certified
+          EOF
+          )"
+          echo "$OUT"
+          python3 - "$OUT" << 'EOF'
+          import sys
+          out = sys.argv[1]
+          expected_axioms = "depends on axioms: [propext, Classical.choice, Quot.sound]"
+          theorems = [
+              "PiHqc.piHqc_decaps_error_cancel",
+              "PiHqc.piHqc_error_weight_le",
+              "PiHqc.permProb_pushforward_eq_weightSliceProb",
+              "PiHqc.nuod_finset_disjoint_monotone",
+              "PiHqc.all_ones_elim_odd_m",
+              "PiHqc.piHqc_unconditional_mlDecoder_dfr",
+              "PiHqc.piHqc128_certified",
+              "PiHqc.piHqc192_certified",
+              "PiHqc.piHqc256_certified",
+          ]
+          for thm in theorems:
+              needle = f"'{thm}' {expected_axioms}"
+              if needle not in out:
+                  print(f"FAIL: Missing exact axiom line: {needle}")
+                  sys.exit(1)
+          print(f"PASS: All {len(theorems)} headline theorems depend strictly on [propext, Classical.choice, Quot.sound].")
+          EOF
+
+  hygiene-and-metadata-audit:
+    name: Repository Hygiene, Metadata & Zero-Em-Dash Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install poppler-utils for PDF metadata check
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: Verify JSON metadata, PDF blank metadata, and zero em dashes
+        run: |
+          python3 - << 'EOF'
+          import json, pathlib, sys
+          json.loads(pathlib.Path(".zenodo.json").read_text(encoding="utf-8"))
+          bad = []
+          for p in pathlib.Path(".").rglob("*"):
+              if ".git" in p.parts or ".lake" in p.parts or p.is_dir():
+                  continue
+              if p.suffix.lower() in {".pdf", ".o", ".a", ".png", ".jpg"}:
+                  continue
+              try:
+                  txt = p.read_text(encoding="utf-8")
+              except Exception:
+                  continue
+              if "\u2014" in txt:
+                  bad.append(str(p))
+          if bad:
+              print("FAIL: Em dashes found in:", bad)
+              sys.exit(1)
+          print("PASS: .zenodo.json valid and 0 em dashes across all text files.")
+          EOF
+          pdfinfo paper/pi_hqc_paper.pdf
+          if pdfinfo paper/pi_hqc_paper.pdf | grep -E "^(Title|Author|Subject|Keywords|Creator|Producer):"; then
+            echo "FAIL: paper/pi_hqc_paper.pdf contains non-blank PDF metadata fields."
+            exit 1
+          fi
+          echo "PASS: paper/pi_hqc_paper.pdf has blank metadata."
