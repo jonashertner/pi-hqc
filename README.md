@@ -2,7 +2,8 @@
 
 **Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulation with Machine-Checked Lean 4.36.0 Proofs, Zero-Dependency Constant-Time C11 Reference Engine, and Triple-Hybrid File Sealer**
 
-- **Project Portal:** [`https://brave.new`](https://brave.new)
+- **Project Portal:** [`https://brave.new`](https://brave.new) ([`llms.txt`](https://brave.new/llms.txt) | [`llms-full.txt`](https://brave.new/llms-full.txt) | [`SKILL.md`](SKILL.md) | [`/.well-known/brave-new.json`](https://brave.new/.well-known/brave-new.json))
+- **Local AI Agent MCP Server:** [`mcp/pivault-mcp.mjs`](mcp/README.md) (zero npm dependencies, Node.js >= 19, strict `0600` secret isolation, C11 cross-interop verified)
 - **Research Paper (Paper G):** [`paper/pi_hqc_paper.pdf`](paper/pi_hqc_paper.pdf) ([LaTeX source](paper/pi_hqc_paper.tex))
 - **Technical Specification:** [`docs/PI_HQC_SPEC.md`](docs/PI_HQC_SPEC.md)
 - **Standards Drafts:** [NIST PQC Forum Note](docs/standards/NIST_PQC_FORUM_NOTE.md) | [IETF CFRG / LAMPS Draft (`draft-hertner-cfrg-pihqc-00`)](docs/standards/draft-hertner-cfrg-pihqc-00.md)
@@ -77,6 +78,7 @@ Canonical `pi-HQC` public keys are **70.7x to 109.6x smaller than Classic McElie
 ```text
 pi-hqc/
   README.md                                 This overview
+  SKILL.md                                  Portable AI agent skill for pi-vault & pi-HQC
   LICENSE-APACHE                            Apache License 2.0 (code)
   LICENSE-MIT                               MIT License (code)
   LICENSE-CC0                               CC0 1.0 Universal (Lean 4 proofs, spec, KATs)
@@ -84,9 +86,10 @@ pi-hqc/
   SECURITY.md                               Hybrid-first guidance, disclosure, bounty charter
   GOVERNANCE.md                             Golden Separation Rule & anti-capture invariants
   CITATION.cff / .zenodo.json               Academic citation and archival metadata
-  .github/workflows/ci.yml                  Reproducible CI (C11 + Python + Lean 4.36.0)
+  .github/workflows/ci.yml                  Reproducible CI (C11 + MCP + Python + Lean 4.36.0)
   lean/                                     4,071-LOC pure-kernel Lean 4.36.0 formalization (11 modules)
   c/                                        Zero-dependency C11 libpihqc.a + pi-vault CLI + tests
+  mcp/                                      Zero-dependency Node.js stdio MCP server + C11 interop tests
   paper/                                    Paper G (pi_hqc_paper.tex + blank-metadata pi_hqc_paper.pdf)
   docs/
     PI_HQC_SPEC.md                          Complete locked specification & hostile audit
@@ -147,6 +150,12 @@ python3 scripts/optimize_pihqc_params.py
 python3 scripts/raw_hqc_weak_key_demo.py
 ```
 
+### 4.5 Verify Zero-Dependency Local MCP Server (`pivault-mcp`) & C11 Interop
+```bash
+node mcp/test_mcp.mjs
+```
+Spawns `mcp/pivault-mcp.mjs` over real `stdio`, runs all 5 tools and 3 resources, verifies `0600` `.sec` permissions and zero secret leakage in `stdout`, verifies 1-bit tamper rejection leaves zero partial output, and proves bidirectional bit-exact interop with native C11 `pi-vault`. See [`mcp/README.md`](mcp/README.md) for 10-second setup snippets for Antigravity, Claude Code/Desktop, Cursor, and Codex.
+
 ---
 
 ## 5. Honest Scientific Caveats and Scope Boundaries
@@ -161,7 +170,7 @@ We explicitly flag four boundaries outside our current Lean 4 and C11 formal gua
 
 ## 6. Licensing, Patent Freedom, and Citation
 
-- **Code (`c/`, `scripts/`, `packaging/`):** Dual-licensed under [`LICENSE-APACHE`](LICENSE-APACHE) (Apache-2.0) **OR** [`LICENSE-MIT`](LICENSE-MIT) (MIT), at your option.
+- **Code (`c/`, `mcp/`, `scripts/`, `packaging/`):** Dual-licensed under [`LICENSE-APACHE`](LICENSE-APACHE) (Apache-2.0) **OR** [`LICENSE-MIT`](LICENSE-MIT) (MIT), at your option.
 - **Formal Proofs, Specification & KATs (`lean/`, `docs/PI_HQC_SPEC.md`, test vectors):** Dedicated to the public domain under [`LICENSE-CC0`](LICENSE-CC0) (CC0 1.0 Universal; Apache-2.0 also remains available where referenced in legacy Lean file headers).
 - **Paper Prose (`paper/`):** Creative Commons Attribution 4.0 International (CC-BY-4.0).
 - **Patents:** Covered by the irrevocable, worldwide, royalty-free patent non-assertion pledge in [`PATENTS.md`](PATENTS.md) (IETF BCP 79 / RFC 8179 and NIST PQC compatible).

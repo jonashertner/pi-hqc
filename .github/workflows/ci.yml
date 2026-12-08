@@ -43,6 +43,11 @@ jobs:
         run: |
           make test-asan
 
+      - name: Verify zero-dependency MCP server (stdio JSON-RPC 2.0) + C11 cross-interop
+        run: |
+          node -v
+          node mcp/test_mcp.mjs
+
   python-exact-verification:
     name: Python Exact-Fraction DFR, Pratt/Lucas Primes, Weak-Key Audit
     runs-on: ubuntu-latest
