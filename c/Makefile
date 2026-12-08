@@ -30,13 +30,13 @@ LIB_OBJS := $(LIB_SRCS:.c=.o)
 all: libpihqc.a test_pihqc pi-vault
 
 src/%.o: src/%.c include/pihqc.h include/pihqc_internal.h
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -Wframe-larger-than=4096 -c $< -o $@
 
 libpihqc.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
 test_pihqc: tests/test_pihqc.c libpihqc.a
-	$(CC) $(CFLAGS) tests/test_pihqc.c libpihqc.a -o $@
+	$(CC) $(CFLAGS) tests/test_pihqc.c libpihqc.a -pthread -o $@
 
 pi-vault: src/pivault.c libpihqc.a
 	$(CC) $(CFLAGS) $(OSSL_CFLAGS) src/pivault.c libpihqc.a $(OSSL_LIBS) -o $@
@@ -50,14 +50,14 @@ test-pivault: pi-vault
 	bash tests/test_pivault.sh
 
 test-asan:
-	$(CC) -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude $(LIB_SRCS) tests/test_pihqc.c -o test_pihqc_asan
+	$(CC) -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude $(LIB_SRCS) tests/test_pihqc.c -pthread -o test_pihqc_asan
 	./test_pihqc_asan
 	$(CC) -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude $(OSSL_CFLAGS) $(LIB_SRCS) src/pivault.c $(OSSL_LIBS) -o pi-vault-asan
 	PIVAULT_BIN=./pi-vault-asan bash tests/test_pivault.sh
 	rm -rf test_pihqc_asan pi-vault-asan test_pihqc_asan.dSYM pi-vault-asan.dSYM
 
 test-portable:
-	$(CC) -std=c11 -Wall -Wextra -Werror -O3 -DPIHQC_FORCE_PORTABLE_GF2X -Iinclude $(LIB_SRCS) tests/test_pihqc.c -o test_pihqc_portable
+	$(CC) -std=c11 -Wall -Wextra -Werror -O3 -DPIHQC_FORCE_PORTABLE_GF2X -Iinclude $(LIB_SRCS) tests/test_pihqc.c -pthread -o test_pihqc_portable
 	./test_pihqc_portable
 	rm -f test_pihqc_portable
 

@@ -32,7 +32,7 @@ To be completely clear: these structured burst and stride-128 keys have negligib
    In `Encaps` and `Decaps`, after `u = r_1 + h * r_2` is formed (and before `v` is masked/unmasked), both parties derive an exact unbiased partial permutation `pi = UnbiasedFisherYates(SHAKE256("perm" || param_id || u || salt || ek))` over `{0, ..., n - 1}` using Lemire's 32-bit rejection-sampled Fisher-Yates algorithm, and compute `v = m * G + Trunc_{n_code}(pi(s * r_2 + e))`.
    - Binding `u` inside the seed of `pi` closes multi-query `salt`-pinning in the `SFO^notperp_m` ROM/QROM reduction (`log2 C(n, w_r) >= 671.85` bits of worst-case `u` entropy even for `h = 0`).
    - Because `(u, salt, ek)` is 100% public, Lemire rejection sampling produces mathematically exact `Unif(S_n)` (0.0 TV bias) with zero secret-dependent branching and requires no Benes network.
-   - Standard game hopping preserves an exact 0-bit-loss IND-CPA reduction to 2-block and 3-block QCSD.
+   - Standard game hopping preserves an exact 0-bit-loss IND-CPA reduction to parity-constrained `2-QCSD-Parity` and `3-QCSD-Parity` (with exact truncated parity fiber size `2^{n - n_code - 1}` preserving `Adv_{Game 2} = 0`).
 2. **Principled `w_r = w, w_e = 2w` Weight Law and `W_det`-Sized Primitive-Root-2 Prime Rings:**
    In `W_det = 2 * w * w_r + w_e`, each unit of `w_r` costs `2w` while each unit of `w_e` costs `1`. Simultaneously, setting `w_r = w, w_e = 2w` drives the non-uniform 3-block ISD optimum `x^* = (2 w_r - w_e)/(2 w_r + w_e)` to `0`, collapsing 3-block ISD to at least 2-block ISD even on hypothetical untruncated length-`n` ciphertexts while cutting `W_det` by `11.2%`.
 
@@ -44,7 +44,7 @@ Canonical parameter sets (all using `m = 5`, `n_2 = 640`, `ord_n(2) = n - 1`):
 | **`pi-HQC-192`** | `59083` | `48, 24, 12` | `101, 101, 202` | `20604` | `7,418` | `11,242` | `< 2^-192.75` | `211.85` (`+3.82` vs HQC-192) |
 | **`pi-HQC-256`** | `98869` | `70, 32, 19` | `132, 132, 264` | `35112` | `12,391` | `17,975` | `< 2^-256.58` | `273.94` (`+4.22` vs HQC-256) |
 
-Canonical `pi-HQC` public keys are `70.7x` to `109.6x` smaller than Classic McEliece (`3.32 KB` to `12.10 KB`), total handshake bandwidth `|ek| + |ct|` is `1.35x` to `1.40x` official NIST HQC, and all three sets strictly beat NIST IR 8545 HQC on all 16 classical and quantum ISD metrics evaluated in `scripts/optimize_pihqc_params.py`.
+Canonical `pi-HQC` public keys are `70.7x` to `109.6x` smaller than Classic McEliece (`3.32 KiB` to `12.10 KiB`, i.e., `3.40 KB` to `12.39 KB`), total handshake bandwidth `|ek| + |ct|` is `1.35x` to `1.40x` official NIST HQC, and all three sets pass all 16 classical and quantum ISD audit checks in `scripts/optimize_pihqc_params.py`, strictly beating NIST IR 8545 HQC on every key-recovery (`+3.26` to `+4.22` bits on BJMM-d3-DOOM) and 3-block ciphertext-recovery metric while the 2-block `u`-only bound (`w_r = w`) matches `pi-HQC`'s own key-recovery bound and strictly exceeds NIST HQC's key-recovery security.
 
 ### 3. Pure-Kernel Lean 4.36.0 Verification (`4,071` LOC, Standard Axioms Only)
 

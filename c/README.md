@@ -56,7 +56,7 @@ Every operation touching secret keys `(x, y)`, ephemeral noise `(r_1, r_2, e)`, 
    - `RS[n_1, k_rs]` uses constant-time Berlekamp-Massey (fixed-shift `B <- z * B` every iteration), Chien search, and Forney evaluation.
 4. **Public Coordinate Permutation (`pihqc_sample_perm_unbiased`, `pihqc_apply_perm_trunc`)**: `pi` is derived strictly from public `(u, salt, ek)` via exact Lemire 32-bit rejection-sampled partial Fisher-Yates (**exact 0.0 TV bias**, rejection rate `< 0.0023%`, zero secret leakage). Bit gather indexes only public `perm[k]` and extracts/packs bits branchlessly.
 5. **Ciphertext Comparison and Implicit Rejection**: `ct_memeq` + `ct_select_bytes`, reusing public `pi` during re-encryption so `Decaps` never branches on `u' == u`.
-6. **Memory Hygiene and CSPRNG**: Never uses `rand()`. Uses `arc4random_buf` (macOS/BSD) or `/dev/urandom` (Linux) for live randomness, deterministic SHAKE256 DRBG for reproducible KATs, and volatile `pihqc_secure_zero()` to wipe all secret buffers.
+6. **Memory Hygiene, Stack Safety, and CSPRNG**: Never uses `rand()`. Uses `arc4random_buf` (macOS/BSD) or `/dev/urandom` (Linux) for live randomness, deterministic SHAKE256 DRBG for reproducible KATs, heap-allocated single-block scratch workspaces (`calloc`, checked for `NULL`, wiped via compiler-elision-proof `pihqc_secure_zero()` and freed on every exit path) keeping every `libpihqc.a` function stack frame strictly `<= 4 KiB` (`-Wframe-larger-than=4096 -Werror`) and verified live on a 128 KiB `pthread` stack (musl thread limit).
 
 ---
 
@@ -112,15 +112,15 @@ Across all 6,000 adversarial runs (292,000 `RM(1,7)^5` blocks), **zero** KEM fai
 - **Secret key (`alice.sec`)**: `17,271 B` (created atomically with mode `0600`)
 - **Sealed container header**: `19,655 B` (`80 B` metadata + `32 B` X25519 ct + `1,568 B` ML-KEM-1024 ct + `17,975 B` `pi-HQC-256` ct)
 - **KEM Combiner**: Domain-separated `SHA3-512` (`"pi-vault-v1|X25519+ML-KEM-1024+pi-HQC-256|AES-256-GCM" || ss_x25519 || ss_mlkem || ss_pihqc || ct_x25519 || ct_mlkem || ct_pihqc || pk_hash || file_salt`)
-- **Streaming AEAD**: `AES-256-GCM` in `64 KiB` chunks; per-chunk 45-byte AAD binds `SHA3-256(header) || chunk_idx || final_flag || pt_len` to prevent header tampering, chunk reordering, truncation, and trailing-byte injection. Failed decryptions immediately unlink partial output.
+- **Streaming AEAD & Atomic I/O**: `AES-256-GCM` in `64 KiB` chunks; per-chunk 45-byte AAD binds `SHA3-256(header) || chunk_idx || final_flag || pt_len` to prevent header tampering, chunk reordering, truncation, and trailing-byte injection. Decryption streams into a unique sibling temporary file (`O_CREAT | O_EXCL | O_NOFOLLOW`, mode `0600`), calls `fsync` + `close`, and commits atomically only after `final_flag == 1` and exact EOF verification pass (leaving any pre-existing output file untouched on authentication failure). Key generation and outputs refuse symlinks (`O_NOFOLLOW`) and refuse accidental overwrites (`O_EXCL`) unless `-f` / `--force` is explicitly supplied.
 
 ### Usage
 
 ```bash
-./pi-vault keygen  -o alice
-./pi-vault encrypt -r alice.pub -i secret.pdf -o secret.pdf.pivault
+./pi-vault keygen  -o alice [-f|--force]
+./pi-vault encrypt -r alice.pub -i secret.pdf -o secret.pdf.pivault [-f|--force]
 ./pi-vault inspect -i secret.pdf.pivault
-./pi-vault decrypt -k alice.sec -i secret.pdf.pivault -o restored.pdf
+./pi-vault decrypt -k alice.sec -i secret.pdf.pivault -o restored.pdf [-f|--force]
 ```
 
 ### Verified End-to-End Performance & Security Results (Apple M5 Pro)

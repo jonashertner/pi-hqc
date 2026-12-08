@@ -134,11 +134,21 @@ void pihqc_code_to_bytes(uint8_t *out, const uint64_t *in, const pihqc_params_t 
 void pihqc_poly_xor(uint64_t *out, const uint64_t *a, const uint64_t *b, uint32_t n_u64);
 uint32_t pihqc_poly_weight(const uint64_t *a, uint32_t n_u64);
 
+/* Workspace size in uint64_t words for pihqc_gf2x_mul_ws:
+ * prod[2*n_u64] + Karatsuba scratch[4*n_u64 + 64] = 6*n_u64 + 64 words.
+ */
+#define PIHQC_GF2X_WS_U64(n_u64) (6U * (size_t)(n_u64) + 64U)
+#define PIHQC_MAX_GF2X_WS_U64    (6U * (size_t)PIHQC_MAX_N_U64 + 64U)
+
 /* Constant-time multiplication in F_2[X]/(X^n - 1): out = a * b mod (X^n - 1).
  * Uses hardware PMULL/PCLMUL Karatsuba when available, or constant-time
  * portable Karatsuba otherwise. Zero secret-dependent branches or memory accesses.
+ * pihqc_gf2x_mul_ws uses caller-supplied heap workspace of PIHQC_GF2X_WS_U64(p->n_u64) words.
+ * pihqc_gf2x_mul allocates/frees heap workspace internally (returns 0 on success, -1 on OOM).
  */
-void pihqc_gf2x_mul(uint64_t *out, const uint64_t *a, const uint64_t *b,
+void pihqc_gf2x_mul_ws(uint64_t *out, const uint64_t *a, const uint64_t *b,
+                       const pihqc_params_t *p, uint64_t *ws_u64);
+int  pihqc_gf2x_mul(uint64_t *out, const uint64_t *a, const uint64_t *b,
                     const pihqc_params_t *p);
 
 /* Constant-time support -> bit-vector conversion (zero secret-indexed accesses) */
@@ -152,10 +162,14 @@ void pihqc_sample_fixed_weight_ct(uint64_t *out_poly, pihqc_keccak_ctx *xof,
                                   const pihqc_params_t *p, uint32_t weight);
 
 /* Exact unbiased Lemire 32-bit rejection-sampled partial Fisher-Yates permutation.
- * Outputs perm_out[0 .. p->n_code - 1] with exact uniform marginal of S_n.
+ * Outputs perm_out[0 .. n_code - 1] with exact uniform marginal of S_n.
  * NOTE: xof MUST be seeded solely from PUBLIC values (u, salt, ek).
+ * pihqc_sample_perm_unbiased_ws uses caller-supplied pool_ws[n] (zero stack bloat).
+ * pihqc_sample_perm_unbiased allocates pool on heap (returns 0 on success, -1 on OOM).
  */
-void pihqc_sample_perm_unbiased(uint32_t *perm_out, pihqc_keccak_ctx *xof,
+void pihqc_sample_perm_unbiased_ws(uint32_t *perm_out, pihqc_keccak_ctx *xof,
+                                   uint32_t n, uint32_t n_code, uint32_t *pool_ws);
+int  pihqc_sample_perm_unbiased(uint32_t *perm_out, pihqc_keccak_ctx *xof,
                                 uint32_t n, uint32_t n_code);
 
 /* Branchless truncated permutation gather: out[k] = in[perm[k]] for k in 0..n_code-1.

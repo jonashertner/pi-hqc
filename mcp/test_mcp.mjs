@@ -4,13 +4,18 @@
  *
  * Verifies:
  *   1. MCP handshake: initialize + notifications/initialized + ping
- *   2. Discovery: tools/list (all 5 tools) + resources/list + resources/read
+ *   2. Discovery: tools/list (all 5 tools + destructiveHint annotations) + resources/list + resources/read
  *   3. pihqc_self_test: exact bit-for-bit pi-HQC-128/192/256 KAT verification
  *   4. pivault_keygen: writes mode 0600 .sec + 0644 .pub, refuses accidental overwrite,
- *      AND asserts ZERO secret-key material appears anywhere in MCP stdout!
- *   5. pivault_seal + pivault_inspect + pivault_unseal: bit-exact SHA-256 match
+ *      allows explicit force overwrite, AND asserts ZERO secret-key material appears in stdout!
+ *   5. pivault_seal + pivault_inspect + pivault_unseal: bit-exact SHA-256 match + 0600 plaintext
  *   6. Adversarial 1-bit tamper rejection: returns isError=true AND leaves ZERO partial file on disk
- *   7. Live cross-interop with native C11 pi-vault:
+ *   7. Adversarial hardening checks:
+ *      (a) Dangling-symlink overwrite rejected (both force: false and force: true) + orphan .pub cleanup
+ *      (b) Path traversal & symlink-escape outside PIVAULT_MCP_ROOT rejected
+ *      (c) Non-regular file (FIFO) & bad .pub/.sec size rejected without hang
+ *      (d) Oversized JSON-RPC frame (> 1 MiB) rejected cleanly with error -32600 while server stays alive
+ *   8. Live cross-interop with native C11 pi-vault:
  *      - Native C11 pi-vault decrypts a file sealed by pivault-mcp!
  *      - pivault-mcp unseals a file encrypted by native C11 pi-vault!
  */
@@ -67,12 +72,15 @@ function buildTempNativePivault(tmpDir) {
 }
 
 class McpStdioClient {
-  constructor(scriptPath) {
+  constructor(scriptPath, extraEnv = {}) {
     this.proc = spawn(process.execPath, [scriptPath], {
-      stdio: ['pipe', 'pipe', 'pipe']
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, ...extraEnv }
     });
     this.nextId = 1;
     this.pending = new Map();
+    this.nullIdWaiters = [];
+    this.nullIdQueue = [];
     this.allStdout = '';
     this.stderr = '';
     this.buf = '';
@@ -87,6 +95,15 @@ class McpStdioClient {
         this.buf = this.buf.slice(idx + 1);
         if (!line) continue;
         const msg = JSON.parse(line);
+        if (msg.id === null || msg.id === undefined) {
+          const waiter = this.nullIdWaiters.shift();
+          if (waiter) {
+            waiter(msg);
+          } else {
+            this.nullIdQueue.push(msg);
+          }
+          continue;
+        }
         const handler = this.pending.get(msg.id);
         if (handler) {
           this.pending.delete(msg.id);
@@ -98,6 +115,28 @@ class McpStdioClient {
     this.proc.stderr.on('data', (chunk) => {
       this.stderr += chunk.toString('utf8');
     });
+  }
+
+  waitForNullIdMessage(timeoutMs = 10000) {
+    if (this.nullIdQueue.length > 0) {
+      return Promise.resolve(this.nullIdQueue.shift());
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.nullIdWaiters.indexOf(onMsg);
+        if (idx !== -1) this.nullIdWaiters.splice(idx, 1);
+        reject(new Error('Timeout waiting for null-id JSON-RPC error response'));
+      }, timeoutMs);
+      const onMsg = (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      this.nullIdWaiters.push(onMsg);
+    });
+  }
+
+  writeRaw(textOrBuf) {
+    this.proc.stdin.write(textOrBuf);
   }
 
   request(method, params) {
@@ -130,8 +169,13 @@ class McpStdioClient {
 }
 
 async function main() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pivault-mcp-test-'));
-  const client = new McpStdioClient(SERVER_PATH);
+  const outerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pivault-mcp-outer-'));
+  const tmpDir = path.join(outerDir, 'workspace');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const outsideFile = path.join(outerDir, 'outside_secret.txt');
+  fs.writeFileSync(outsideFile, 'OUTSIDE_WORKSPACE_SENTINEL');
+
+  const client = new McpStdioClient(SERVER_PATH, { PIVAULT_MCP_ROOT: tmpDir });
 
   try {
     console.log('=========================================================================');
@@ -139,7 +183,7 @@ async function main() {
     console.log('=========================================================================');
 
     // 1. Initialize handshake
-    console.log('\n[1/7] Testing MCP initialize + notifications/initialized + ping...');
+    console.log('\n[1/8] Testing MCP initialize + notifications/initialized + ping...');
     const initResp = await client.request('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
@@ -153,9 +197,10 @@ async function main() {
     assert.equal(pingResp.error, undefined);
     console.log('  [PASS] MCP handshake and ping succeeded.');
 
-    // 2. Tools & Resources listing
-    console.log('\n[2/7] Testing tools/list and resources/list + resources/read...');
+    // 2. Tools & Resources listing + destructiveHint verification
+    console.log('\n[2/8] Testing tools/list (annotations), resources/list, and resources/read...');
     const toolsResp = await client.request('tools/list');
+    const toolMap = new Map(toolsResp.result.tools.map((t) => [t.name, t]));
     const toolNames = toolsResp.result.tools.map((t) => t.name);
     assert.deepEqual(toolNames, [
       'pivault_keygen',
@@ -164,14 +209,19 @@ async function main() {
       'pivault_inspect',
       'pihqc_self_test'
     ]);
+    assert.equal(toolMap.get('pivault_keygen').annotations.destructiveHint, true);
+    assert.equal(toolMap.get('pivault_seal').annotations.destructiveHint, true);
+    assert.equal(toolMap.get('pivault_unseal').annotations.destructiveHint, true);
+    assert.equal(toolMap.get('pivault_inspect').annotations.destructiveHint, false);
+    assert.equal(toolMap.get('pihqc_self_test').annotations.destructiveHint, false);
     const resList = await client.request('resources/list');
     assert.equal(resList.result.resources.length, 3);
     const resRead = await client.request('resources/read', { uri: 'brave-new://kats/canonical' });
     assert.ok(resRead.result.contents[0].text.includes('7fbb9dd938fc6152'));
-    console.log('  [PASS] All 5 tools and 3 resources advertised and readable.');
+    console.log('  [PASS] All 5 tools (with accurate destructiveHint annotations) and 3 resources verified.');
 
     // 3. pihqc_self_test
-    console.log('\n[3/7] Testing pihqc_self_test (bit-exact pi-HQC-128/192/256 KATs)...');
+    console.log('\n[3/8] Testing pihqc_self_test (bit-exact pi-HQC-128/192/256 KATs)...');
     const stResp = await client.request('tools/call', { name: 'pihqc_self_test', arguments: {} });
     assert.equal(stResp.result.isError, false);
     const stData = stResp.result.structuredContent;
@@ -182,7 +232,7 @@ async function main() {
     console.log(`  [PASS] All 3 pi-HQC KATs matched C11 digests bit-for-bit (${stData.elapsed_ms} ms).`);
 
     // 4. pivault_keygen security audit (0600 mode + ZERO secret material in stdout!)
-    console.log('\n[4/7] Testing pivault_keygen (0600 perms + ZERO secret leakage in stdout)...');
+    console.log('\n[4/8] Testing pivault_keygen (0600 perms + ZERO secret leakage in stdout)...');
     const keyPrefix = path.join(tmpDir, 'alice');
     const kgResp = await client.request('tools/call', {
       name: 'pivault_keygen',
@@ -225,7 +275,7 @@ async function main() {
     console.log(`  [PASS] Keypair generated (0600 verified, 0 secret bytes in stdout, overwrite guard OK, ${kg.elapsed_ms} ms).`);
 
     // 5. pivault_seal -> pivault_inspect -> pivault_unseal
-    console.log('\n[5/7] Testing pivault_seal -> pivault_inspect -> pivault_unseal (200 KiB payload)...');
+    console.log('\n[5/8] Testing pivault_seal -> pivault_inspect -> pivault_unseal (200 KiB payload)...');
     const ptPath = path.join(tmpDir, 'payload.bin');
     const sealedPath = path.join(tmpDir, 'payload.bin.pivault');
     const restoredPath = path.join(tmpDir, 'payload.restored.bin');
@@ -266,7 +316,7 @@ async function main() {
     console.log(`  [PASS] Seal (${seal.elapsed_ms} ms) -> Inspect -> Unseal (${unseal.elapsed_ms} ms) bit-exact SHA-256 match.`);
 
     // 6. Adversarial 1-bit tamper rejection
-    console.log('\n[6/7] Testing 1-bit tamper rejection (must reject & leave ZERO partial output)...');
+    console.log('\n[6/8] Testing 1-bit tamper rejection (must reject & leave ZERO partial output)...');
     const tamperedPath = path.join(tmpDir, 'tampered.pivault');
     const tamperedOut = path.join(tmpDir, 'tampered.restored.bin');
     const rawSealed = fs.readFileSync(sealedPath);
@@ -281,8 +331,156 @@ async function main() {
     assert.equal(fs.existsSync(tamperedOut), false, 'Tampered unseal MUST NOT leave partial output on disk!');
     console.log('  [PASS] 1-bit pi-HQC ciphertext flip cleanly rejected with zero partial output.');
 
-    // 7. Bidirectional Cross-Interop with Native C11 pi-vault
-    console.log('\n[7/7] Testing bidirectional cross-interop with native C11 pi-vault...');
+    // 7. Adversarial hardening tests: dangling symlinks, path traversal, FIFO, size caps, >1 MiB RPC frame
+    console.log('\n[7/8] Testing hardening (dangling symlinks, root confinement, FIFO, size caps, >1 MiB RPC frame)...');
+
+    // 7a. Dangling symlink overwrite MUST fail with BOTH force: false and force: true
+    const danglingTarget = path.join(tmpDir, 'dangling_target_must_not_exist');
+    const danglingKeyPrefix = path.join(tmpDir, 'dangling_key');
+    fs.symlinkSync(danglingTarget, `${danglingKeyPrefix}.sec`);
+
+    const symKgNoForce = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: danglingKeyPrefix, force: false }
+    });
+    assert.equal(symKgNoForce.result.isError, true);
+    assert.equal(fs.existsSync(danglingTarget), false, 'Dangling symlink target created with force:false!');
+    assert.equal(fs.existsSync(`${danglingKeyPrefix}.pub`), false, 'Orphaned .pub created on dangling .sec!');
+
+    const symKgForce = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: danglingKeyPrefix, force: true }
+    });
+    assert.equal(symKgForce.result.isError, true);
+    assert.equal(fs.existsSync(danglingTarget), false, 'Dangling symlink target created with force:true!');
+    assert.equal(fs.existsSync(`${danglingKeyPrefix}.pub`), false, 'Orphaned .pub created with force:true!');
+
+    const danglingOut = path.join(tmpDir, 'dangling_unseal.bin');
+    fs.symlinkSync(danglingTarget, danglingOut);
+    const symUnseal = await client.request('tools/call', {
+      name: 'pivault_unseal',
+      arguments: { input_path: sealedPath, sec_path: kg.sec_path, output_path: danglingOut, force: true }
+    });
+    assert.equal(symUnseal.result.isError, true);
+    assert.equal(fs.existsSync(danglingTarget), false, 'Unseal followed dangling symlink!');
+
+    // 7b. Workspace root confinement: '..' traversal, absolute path outside root, and symlink dir escape
+    const travSeal = await client.request('tools/call', {
+      name: 'pivault_seal',
+      arguments: {
+        input_path: '../outside_secret.txt',
+        pub_path: kg.pub_path,
+        output_path: path.join(tmpDir, 'escaped.pivault')
+      }
+    });
+    assert.equal(travSeal.result.isError, true);
+
+    const absOutsideSeal = await client.request('tools/call', {
+      name: 'pivault_seal',
+      arguments: {
+        input_path: outsideFile,
+        pub_path: kg.pub_path,
+        output_path: path.join(tmpDir, 'escaped2.pivault')
+      }
+    });
+    assert.equal(absOutsideSeal.result.isError, true);
+
+    const escapeLinkDir = path.join(tmpDir, 'escape_dir');
+    fs.symlinkSync(outerDir, escapeLinkDir);
+    const symDirSeal = await client.request('tools/call', {
+      name: 'pivault_seal',
+      arguments: {
+        input_path: path.join(escapeLinkDir, 'outside_secret.txt'),
+        pub_path: kg.pub_path,
+        output_path: path.join(tmpDir, 'escaped3.pivault')
+      }
+    });
+    assert.equal(symDirSeal.result.isError, true);
+
+    const danglingDirLink = path.join(tmpDir, 'dangling_dir');
+    fs.symlinkSync(path.join(outerDir, 'nonexistent_outside_dir'), danglingDirLink);
+    const danglingDirKg = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: path.join(danglingDirLink, 'evil') }
+    });
+    assert.equal(danglingDirKg.result.isError, true);
+
+    // 7c. Non-regular file (FIFO) rejected immediately without hanging + exact .pub/.sec size check
+    const fifoPath = path.join(tmpDir, 'trap.fifo');
+    execFileSync('mkfifo', [fifoPath]);
+    const fifoInspect = await client.request('tools/call', {
+      name: 'pivault_inspect',
+      arguments: { input_path: fifoPath }
+    });
+    assert.equal(fifoInspect.result.isError, true);
+
+    const badPubPath = path.join(tmpDir, 'short.pub');
+    fs.writeFileSync(badPubPath, Buffer.alloc(100));
+    const badPubSeal = await client.request('tools/call', {
+      name: 'pivault_seal',
+      arguments: { input_path: ptPath, pub_path: badPubPath, output_path: path.join(tmpDir, 'badpub.pivault') }
+    });
+    assert.equal(badPubSeal.result.isError, true);
+
+    // 7d. Explicit force: true atomic overwrite preserves 0600 permissions
+    const overwritePrefix = path.join(tmpDir, 'rotatable');
+    const kgInit = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: overwritePrefix }
+    });
+    assert.equal(kgInit.result.isError, false);
+    const kgForce = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: overwritePrefix, force: true }
+    });
+    assert.equal(kgForce.result.isError, false);
+    assert.notEqual(kgForce.result.structuredContent.fingerprint_sha3_256, kgInit.result.structuredContent.fingerprint_sha3_256);
+    assert.equal(fs.statSync(`${overwritePrefix}.sec`).mode & 0o777, 0o600);
+
+    // 7e. Oversized JSON-RPC frame (> 1 MiB) cleanly rejected with -32600 while server stays healthy
+    const errPromise = client.waitForNullIdMessage();
+    const hugeFrame = `{"jsonrpc":"2.0","id":999,"method":"ping","params":{"pad":"${'A'.repeat(1100 * 1024)}"}}\n`;
+    client.writeRaw(hugeFrame);
+    const overErr = await errPromise;
+    assert.ok(overErr.error, 'Expected JSON-RPC error object for > 1 MiB frame');
+    assert.equal(overErr.error.code, -32600);
+    const postOverPing = await client.request('ping');
+    assert.equal(postOverPing.error, undefined, 'Server must stay healthy after rejecting oversized frame');
+
+    // 7f. Configurable PIVAULT_MCP_MAX_BYTES cap enforcement + LSP oversized Content-Length rejection
+    const cappedClient = new McpStdioClient(SERVER_PATH, {
+      PIVAULT_MCP_ROOT: tmpDir,
+      PIVAULT_MCP_MAX_BYTES: '1024'
+    });
+    try {
+      const capSeal = await cappedClient.request('tools/call', {
+        name: 'pivault_seal',
+        arguments: {
+          input_path: ptPath,
+          pub_path: kg.pub_path,
+          output_path: path.join(tmpDir, 'too_big.pivault')
+        }
+      });
+      assert.equal(capSeal.result.isError, true, 'Payload exceeding PIVAULT_MCP_MAX_BYTES must fail');
+      assert.equal(fs.existsSync(path.join(tmpDir, 'too_big.pivault')), false);
+    } finally {
+      await cappedClient.close();
+    }
+
+    // 7g. Orphan .pub must not be created if existing regular .sec blocks keygen without force
+    const halfPrefix = path.join(tmpDir, 'half_existing');
+    fs.writeFileSync(`${halfPrefix}.sec`, Buffer.alloc(16));
+    const halfKg = await client.request('tools/call', {
+      name: 'pivault_keygen',
+      arguments: { out_prefix: halfPrefix, force: false }
+    });
+    assert.equal(halfKg.result.isError, true);
+    assert.equal(fs.existsSync(`${halfPrefix}.pub`), false, 'Orphaned .pub must not exist when .sec fails');
+
+    console.log('  [PASS] Dangling symlinks, traversal/escape, FIFO, key/payload size caps, atomic 0600 overwrite, orphan cleanup, and >1 MiB RPC cap all verified.');
+
+    // 8. Bidirectional Cross-Interop with Native C11 pi-vault
+    console.log('\n[8/8] Testing bidirectional cross-interop with native C11 pi-vault...');
     const nativeBin = buildTempNativePivault(tmpDir);
 
     // Direction A: MCP-sealed file decrypted by native C11 pi-vault
@@ -291,6 +489,7 @@ async function main() {
       'decrypt', '-k', kg.sec_path, '-i', sealedPath, '-o', cDecryptedPath
     ], { stdio: 'pipe' });
     assert.equal(sha256File(cDecryptedPath), origSha256);
+    assert.equal(fs.statSync(cDecryptedPath).mode & 0o777, 0o600);
 
     // Direction B: Native C11 pi-vault encrypts to MCP-generated pubkey, MCP unseals it
     const cSealedPath = path.join(tmpDir, 'sealed_by_c11.pivault');
@@ -305,15 +504,16 @@ async function main() {
     assert.equal(crossResp.result.isError, false);
     assert.equal(crossResp.result.structuredContent.verified, true);
     assert.equal(sha256File(mcpFromCPath), origSha256);
-    console.log('  [PASS] Native C11 pi-vault <-> pivault-mcp bidirectional interop bit-exact!');
+    assert.equal(fs.statSync(mcpFromCPath).mode & 0o777, 0o600);
+    console.log('  [PASS] Native C11 pi-vault <-> pivault-mcp bidirectional interop bit-exact (0600 verified)!');
 
     assert.equal(client.stderr, '', `Unexpected stderr output: ${client.stderr}`);
     console.log('\n=========================================================================');
-    console.log('ALL 7 MCP & C11 CROSS-INTEROP CHECKS PASSED WITH ZERO FAILURES.');
+    console.log('ALL 8 MCP HARDENING & C11 CROSS-INTEROP CHECKS PASSED WITH ZERO FAILURES.');
     console.log('=========================================================================');
   } finally {
     await client.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(outerDir, { recursive: true, force: true });
   }
 }
 

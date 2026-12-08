@@ -4,7 +4,7 @@ Local Model Context Protocol (MCP) JSON-RPC 2.0 server over `stdio` giving AI co
 
 - **Zero npm dependencies:** Runs directly on `Node.js >= 19` (`node mcp/pivault-mcp.mjs`).
 - **Bit-exact C11 interoperability:** Files sealed by `pivault-mcp` decrypt natively with `c/pi-vault` and `https://brave.new/`, and vice versa.
-- **Strict Secret-Key Isolation:** `pivault_keygen` writes `<prefix>.sec` atomically with POSIX mode `0600`, immediately zeroes secret buffers in RAM, and **never returns raw secret-key material in JSON output or stdout** so private keys never leak into LLM context windows.
+- **Strict Secret-Key & Filesystem Isolation:** `pivault_keygen` writes `<prefix>.sec` atomically with POSIX mode `0600`, scrubs zero-copy secret buffers in place via `.fill(0)`, and **never returns raw secret-key material in JSON output or stdout** so private keys never leak into LLM context windows. All paths are confined to `PIVAULT_MCP_ROOT` (defaulting to `process.cwd()`), symlinks (including dangling symlinks) are rejected via `lstatSync` + `O_NOFOLLOW`, FIFOs/non-regular files are rejected via `fstatSync().isFile()`, payload sizes are capped (`PIVAULT_MCP_MAX_BYTES`, default `256 MiB`), and incoming JSON-RPC frames are capped at `1 MiB`. Note: `crypto-engine.mjs` is the portable JS functional reference; use the native C11 `libpihqc.a` / `pi-vault` binary for hardware constant-time execution.
 
 ---
 
@@ -82,4 +82,4 @@ args = ["/ABSOLUTE/PATH/TO/pi-hqc/mcp/pivault-mcp.mjs"]
 node mcp/test_mcp.mjs
 ```
 
-This spawns `pivault-mcp.mjs` over real `stdio`, runs all 5 tools and 3 resources, verifies `0600` key permissions and zero secret leakage in `stdout`, verifies 1-bit tamper rejection leaves zero partial output on disk, and verifies **bidirectional bit-exact cross-interop with the native C11 `pi-vault` binary**.
+This spawns `pivault-mcp.mjs` over real `stdio`, runs all 5 tools and 3 resources, verifies `destructiveHint` annotations, verifies `0600` key/plaintext permissions and zero secret leakage in `stdout`, verifies dangling-symlink rejection, workspace root confinement (`PIVAULT_MCP_ROOT`), FIFO and key-size checks, `1 MiB` JSON-RPC frame cap, 1-bit tamper rejection leaving zero partial output on disk, and **bidirectional bit-exact cross-interop with the native C11 `pi-vault` binary**.

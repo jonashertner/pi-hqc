@@ -7,6 +7,7 @@
 
 #include "pihqc.h"
 #include "pihqc_internal.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,7 +87,7 @@ static int g_failures = 0;
  * 1. Official NIST FIPS 202 Keccak KATs
  * ------------------------------------------------------------------------- */
 static void test_fips202_kats(void) {
-    printf("[1/6] Testing FIPS 202 Keccak (SHA3-256, SHA3-512, SHAKE256) NIST KATs...\n");
+    printf("[1/7] Testing FIPS 202 Keccak (SHA3-256, SHA3-512, SHAKE256) NIST KATs...\n");
     uint8_t out[64], exp[64];
     uint8_t a3_200[200];
     memset(a3_200, 0xA3, sizeof(a3_200));
@@ -168,7 +169,7 @@ static void test_fips202_kats(void) {
  * 2. GF(256), RM(1,7)^5, and RS[n1, k_rs] Coding Stress Tests
  * ------------------------------------------------------------------------- */
 static void test_codes(void) {
-    printf("[2/6] Testing GF(256), RM(1,7)^5 ML FWHT, and RS[n1, k_rs] (all 3 levels)...\n");
+    printf("[2/7] Testing GF(256), RM(1,7)^5 ML FWHT, and RS[n1, k_rs] (all 3 levels)...\n");
     drbg_t rng;
     drbg_init(&rng, "pi-hqc-code-tests-2026");
 
@@ -269,7 +270,7 @@ static void ref_mul_bit_by_bit(uint64_t *out, const uint64_t *dense,
 }
 
 static void test_gf2x_and_samplers(void) {
-    printf("[3/6] Testing Karatsuba GF(2)[X]/(X^n - 1), Fixed-Weight Sampler, and Unbiased pi...\n");
+    printf("[3/7] Testing Karatsuba GF(2)[X]/(X^n - 1), Fixed-Weight Sampler, and Unbiased pi...\n");
     drbg_t rng;
     drbg_init(&rng, "pi-hqc-gf2x-tests-2026");
 
@@ -297,7 +298,7 @@ static void test_gf2x_and_samplers(void) {
                     uniq_supp[nuniq++] = supp[i];
                 }
             }
-            pihqc_gf2x_mul(got, a, b, p);
+            CHECK(pihqc_gf2x_mul(got, a, b, p) == 0, "pihqc_gf2x_mul rc");
             ref_mul_bit_by_bit(ref, a, uniq_supp, nuniq, p);
             CHECK(memcmp(got, ref, (size_t)p->n_u64 * sizeof(uint64_t)) == 0,
                   "Karatsuba gf2x_mul vs reference");
@@ -330,7 +331,8 @@ static void test_gf2x_and_samplers(void) {
         pihqc_shake256_init(&xof);
         pihqc_shake256_absorb(&xof, pseed, sizeof(pseed));
         pihqc_shake256_finalize(&xof);
-        pihqc_sample_perm_unbiased(perm, &xof, p->n, p->n_code);
+        CHECK(pihqc_sample_perm_unbiased(perm, &xof, p->n, p->n_code) == 0,
+              "pihqc_sample_perm_unbiased rc");
         for (uint32_t i = 0; i < p->n_code; ++i) {
             CHECK(perm[i] < p->n, "perm[i] < n");
             CHECK(seen[perm[i]] == 0, "perm[i] distinct");
@@ -346,8 +348,28 @@ static void test_gf2x_and_samplers(void) {
  * 4. Full KEM Round-Trips, Deterministic KATs, and Implicit Rejection Tests
  * ------------------------------------------------------------------------- */
 static void test_kem_roundtrip_and_cca(void) {
-    printf("[4/6] Testing Full KeyGen->Encaps->Decaps (100 trials/level) + Implicit Rejection...\n");
+    printf("[4/7] Testing Full KeyGen->Encaps->Decaps (100 trials/level) + Implicit Rejection...\n");
     const pihqc_level_t levels[3] = { PIHQC_LEVEL_128, PIHQC_LEVEL_192, PIHQC_LEVEL_256 };
+    const char *exp_ek_hex[3] = {
+        "7fbb9dd938fc6152dcb32891d8583dff81987f15f3c66a8dcad9b2be405e3fc9",
+        "4cbcd4e91b4298596921f066d365e44a070d7a95e4fcff21be37e53966805cee",
+        "70d268b159976b67939d764db6dc7fabaf975c835e0622d8c200e0b7160429a5"
+    };
+    const char *exp_dk_hex[3] = {
+        "0b7919d677ce5c54fcc215211d343249633f2c51eb64437c7bdb95948538af58",
+        "a46d0185d2dd646def98e9b8de8dfb3e5e609e614646f58166b07c5a8ac45b7c",
+        "5fab5deca67527495ec610a1038dee0d6028f9b375737d1c256bac8067af0005"
+    };
+    const char *exp_ct_hex[3] = {
+        "1856c4c1e332cef749f7bdd430a71216c2338a00f8eb975ce153d35ab7db6f8c",
+        "44a247b4037d3c47f156f51ecd7a0a041fa6ddf881cab183d3ffafd329dc33ee",
+        "04514b822a173e30456b90c45be4ed7557cb7ce3ded3e347935ae9087e4daffb"
+    };
+    const char *exp_ss_hex[3] = {
+        "8b748addde6a07800cfb26c81827e2b3938a2e9f1083248db4020b32244467a2",
+        "e1990eddf9098e732ea47bcc05bf5d115b16dc3a05a38eb5389ce1e8657e9034",
+        "2474f34c1506b40b7466f2c25de4089eee4997f3221eeb66559029086c84927a"
+    };
 
     for (int li = 0; li < 3; ++li) {
         const pihqc_params_t *p = pihqc_get_params(levels[li]);
@@ -422,15 +444,118 @@ static void test_kem_roundtrip_and_cca(void) {
                   "implicit rejection key matches exact SFO^notperp_m J() formula");
         }
 
-        uint8_t ek_h[32], ct_h[32];
+        uint8_t ek_h[32], dk_h[32], ct_h[32], exp_h[32];
         pihqc_sha3_256(ek_h, ek, p->ek_bytes);
+        pihqc_sha3_256(dk_h, dk, p->dk_bytes);
         pihqc_sha3_256(ct_h, ct, p->ct_bytes);
-        printf("  [PASS] %s: 100/100 live round-trips + 9/9 tamper implicit-rejection checks OK\n",
+
+        hex_to_bytes(exp_h, exp_ek_hex[li], 32);
+        CHECK(memcmp(ek_h, exp_h, 32) == 0, "canonical KAT SHA3-256(ek) bit-exact match");
+        hex_to_bytes(exp_h, exp_dk_hex[li], 32);
+        CHECK(memcmp(dk_h, exp_h, 32) == 0, "canonical KAT SHA3-256(dk) bit-exact match");
+        hex_to_bytes(exp_h, exp_ct_hex[li], 32);
+        CHECK(memcmp(ct_h, exp_h, 32) == 0, "canonical KAT SHA3-256(ct) bit-exact match");
+        hex_to_bytes(exp_h, exp_ss_hex[li], 32);
+        CHECK(memcmp(ss_enc, exp_h, 32) == 0, "canonical KAT ss bit-exact match");
+
+        printf("  [PASS] %s: 100/100 live round-trips + 9/9 tamper + canonical KAT digests OK\n",
                p->name);
         printf("         KAT SHA3-256(ek)="); print_hex(ek_h, 8);
         printf(".. SHA3-256(ct)="); print_hex(ct_h, 8);
         printf(".. ss="); print_hex(ss_enc, 8); printf("..\n");
     }
+}
+
+/* -------------------------------------------------------------------------
+ * 5. Constrained 128 KiB Stack Thread Safety Test (musl/macOS pthread proof)
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    int ok;
+    char err[128];
+} stack_worker_res_t;
+
+static void *small_stack_worker(void *arg) {
+    stack_worker_res_t *res = (stack_worker_res_t *)arg;
+    res->ok = 0;
+
+    uint8_t  *ek   = (uint8_t  *)calloc(1, PIHQC_MAX_EK_BYTES);
+    uint8_t  *dk   = (uint8_t  *)calloc(1, PIHQC_MAX_DK_BYTES);
+    uint8_t  *ct   = (uint8_t  *)calloc(1, PIHQC_MAX_CT_BYTES);
+    uint32_t *perm = (uint32_t *)calloc(PIHQC_MAX_N_CODE, sizeof(uint32_t));
+    uint8_t   ss1[PIHQC_SS_BYTES], ss2[PIHQC_SS_BYTES], ss_rej[PIHQC_SS_BYTES];
+
+    if (!ek || !dk || !ct || !perm) {
+        snprintf(res->err, sizeof(res->err), "OOM in worker");
+        goto done;
+    }
+
+    /* Exercise all 3 fixed-level APIs + perm bench on a 128 KiB thread stack */
+    if (pihqc128_keygen(ek, dk) != 0 ||
+        pihqc128_encaps(ct, ss1, ek) != 0 ||
+        pihqc128_decaps(ss2, ct, dk) != 0 ||
+        memcmp(ss1, ss2, PIHQC_SS_BYTES) != 0) {
+        snprintf(res->err, sizeof(res->err), "pi-HQC-128 roundtrip failed on 128 KiB stack");
+        goto done;
+    }
+    pihqc_derive_perm_bench(PIHQC_LEVEL_128, perm, ct,
+                            ct + PIHQC128_N_BYTES + PIHQC128_N_CODE_BYTES, ek);
+
+    if (pihqc192_keygen(ek, dk) != 0 ||
+        pihqc192_encaps(ct, ss1, ek) != 0 ||
+        pihqc192_decaps(ss2, ct, dk) != 0 ||
+        memcmp(ss1, ss2, PIHQC_SS_BYTES) != 0) {
+        snprintf(res->err, sizeof(res->err), "pi-HQC-192 roundtrip failed on 128 KiB stack");
+        goto done;
+    }
+    pihqc_derive_perm_bench(PIHQC_LEVEL_192, perm, ct,
+                            ct + PIHQC192_N_BYTES + PIHQC192_N_CODE_BYTES, ek);
+
+    if (pihqc256_keygen(ek, dk) != 0 ||
+        pihqc256_encaps(ct, ss1, ek) != 0 ||
+        pihqc256_decaps(ss2, ct, dk) != 0 ||
+        memcmp(ss1, ss2, PIHQC_SS_BYTES) != 0) {
+        snprintf(res->err, sizeof(res->err), "pi-HQC-256 roundtrip failed on 128 KiB stack");
+        goto done;
+    }
+    ct[0] ^= 0x01U;
+    if (pihqc256_decaps(ss_rej, ct, dk) != 0 ||
+        memcmp(ss_rej, ss1, PIHQC_SS_BYTES) == 0) {
+        snprintf(res->err, sizeof(res->err), "pi-HQC-256 tamper rejection failed on 128 KiB stack");
+        goto done;
+    }
+    pihqc_derive_perm_bench(PIHQC_LEVEL_256, perm, ct,
+                            ct + PIHQC256_N_BYTES + PIHQC256_N_CODE_BYTES, ek);
+
+    res->ok = 1;
+
+done:
+    free(ek);
+    free(dk);
+    free(ct);
+    free(perm);
+    return NULL;
+}
+
+static void test_small_stack_pthread(void) {
+    printf("[5/7] Testing 128 KiB pthread stack safety (musl thread limit, all 3 levels)...\n");
+    pthread_t tid;
+    pthread_attr_t attr;
+    stack_worker_res_t res;
+    memset(&res, 0, sizeof(res));
+
+    CHECK(pthread_attr_init(&attr) == 0, "pthread_attr_init");
+    CHECK(pthread_attr_setstacksize(&attr, 128U * 1024U) == 0,
+          "pthread_attr_setstacksize(128 KiB)");
+    int rc = pthread_create(&tid, &attr, small_stack_worker, &res);
+    pthread_attr_destroy(&attr);
+    CHECK(rc == 0, "pthread_create with 128 KiB stack");
+    CHECK(pthread_join(tid, NULL) == 0, "pthread_join");
+    if (!res.ok) {
+        fprintf(stderr, "  [FAIL] 128 KiB pthread worker: %s\n", res.err);
+        g_failures++;
+        return;
+    }
+    printf("  [PASS] pi-HQC-128/192/256 KeyGen+Encaps+Decaps+Tamper+Perm passed on 128 KiB pthread stack.\n");
 }
 
 /* -------------------------------------------------------------------------
@@ -440,7 +565,7 @@ static void test_kem_roundtrip_and_cca(void) {
  *      - Stride-128 key:       x = y = {(128*i) mod n}    (15.5% DFR in raw HQC-128!)
  * ------------------------------------------------------------------------- */
 static void test_weak_key_survival(void) {
-    printf("[5/6] LIVE Weak-Key Survival Proof (1,000 trials per adversarial key, all 3 levels)...\n");
+    printf("[6/7] LIVE Weak-Key Survival Proof (1,000 trials per adversarial key, all 3 levels)...\n");
     drbg_t rng;
     drbg_init(&rng, "pi-hqc-weak-key-survival-20261208");
 
@@ -513,7 +638,7 @@ static void print_stats(const char *op, double *samples, int n) {
 }
 
 static void run_benchmarks(void) {
-    printf("[6/6] Running Live Microsecond Benchmarks (KeyGen, Encaps, Decaps, pi-only)...\n");
+    printf("[7/7] Running Live Microsecond Benchmarks (KeyGen, Encaps, Decaps, pi-only)...\n");
 #if !defined(PIHQC_FORCE_PORTABLE_GF2X) && (defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_AES))
     printf("  GF2X backend: Hardware ARM64 PMULL Karatsuba (constant-time)\n");
 #elif !defined(PIHQC_FORCE_PORTABLE_GF2X) && defined(__PCLMUL__)
@@ -583,6 +708,7 @@ int main(void) {
     test_codes();
     test_gf2x_and_samplers();
     test_kem_roundtrip_and_cca();
+    test_small_stack_pthread();
     test_weak_key_survival();
     run_benchmarks();
     printf("===========================================================================\n");

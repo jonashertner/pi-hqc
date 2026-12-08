@@ -134,7 +134,7 @@ Simultaneously certifies ring primality (`Nat.Prime 26947`), primitive-root-2
 (`orderOf (2 : ZMod 26947) = 26946`), `GF(2)` cyclotomic irreducibility
 (`Irreducible (Polynomial.cyclotomic 26947 (ZMod 2))`), and for EVERY intra-block layout `eB`,
 BOTH the strictly stronger worst-case tie-failure event (`outerDecodeFail`) AND the actual ML
-decoder failure event (`outerMLDecodeFail`) strictly below `1 / 2^128`. -/
+decoder failure event (`outerMLDecodeFail`) strictly below `1 / 2^129` (hence `< 1 / 2^128`). -/
 theorem piHqc128_certified :
     Nat.Prime 26947 ∧
     orderOf (2 : ZMod 26947) = 26946 ∧
@@ -147,7 +147,7 @@ theorem piHqc128_certified :
       permProb (fun pi : Equiv.Perm (Fin 26947) =>
           outerDecodeFail piHqc128Blocks (fun j => rmBlockFail 5 (eB j)) 7
             (polyToBool (piHqcRingError x y r1 r2 e) ∘ pi) = true) <
-        (1 : ℚ) / (2 ^ 128 : ℚ)) ∧
+        (1 : ℚ) / (2 ^ 129 : ℚ)) ∧
     (∀ (eB : (j : Fin 28) → piHqc128Blocks j ≃ Fin 5 × RM7Domain)
         (x y r1 r2 e : PolyRing 26947),
       polyWeight x ≤ 67 → polyWeight y ≤ 67 →
@@ -157,11 +157,11 @@ theorem piHqc128_certified :
         permProb (fun pi : Equiv.Perm (Fin 26947) =>
             outerMLDecodeFail piHqc128Blocks eB tieRank cw 7
               (polyToBool (piHqcRingError x y r1 r2 e) ∘ pi)) <
-          (1 : ℚ) / (2 ^ 128 : ℚ)) := by
+          (1 : ℚ) / (2 ^ 129 : ℚ)) := by
   refine ⟨prime_and_orderOf_two_26947.1,
     prime_and_orderOf_two_26947.2,
     cyclotomic_26947_irreducible_zmod2.1,
-    piHqc128_unconditional_worstCase_dfr_lt,
+    piHqc128_unconditional_worstCase_dfr_lt_129,
     fun eB x y r1 r2 e hx hy hr1 hr2 he tieRank cw => ?_⟩
   have hmain := piHqc_unconditional_mlDecoder_dfr (n := 26947) (w := 67) (wr := 67) (we := 134)
     (n1 := 28) (delta := 6) (m := 5) x y r1 r2 e hx hy hr1 hr2 he (by omega) ⟨2, rfl⟩
@@ -169,6 +169,6 @@ theorem piHqc128_certified :
   have hcert := cert_outer_dfr_lt (n := 26947) (W := 9112) (d := 320) (t := 160)
     (n1 := 28) (s := 7) (A := 1601) (B := 32) (C := 1184040) (lam := 129)
     piHqc128_p_blk_le piHqc128_choose_28_7 (by omega) (by decide)
-  exact (hmain.trans_lt hcert).trans (by norm_num)
+  exact hmain.trans_lt hcert
 
 end PiHqc

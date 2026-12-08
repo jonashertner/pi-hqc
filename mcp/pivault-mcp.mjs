@@ -23,6 +23,7 @@ import {
   createShake256,
   sha3_256,
   PIHQC_PARAMS,
+  PIVAULT_CONSTANTS,
   pihqcKeyGenDerand,
   pihqcEncapsDerand,
   pihqcDecaps,
@@ -36,6 +37,9 @@ const SERVER_NAME = 'pivault-mcp';
 const SERVER_VERSION = '1.0.0';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
+const DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024 * 1024; // 256 MiB
+const MAX_RPC_FRAME_BYTES = 1024 * 1024;             // 1 MiB cap on incoming JSON-RPC frames
+const MAX_LSP_HEADER_BYTES = 4096;
 
 // Exact canonical KAT digests verified bit-for-bit against C11 c/tests/test_pihqc.c
 const EXPECTED_KATS = Object.freeze({
@@ -66,7 +70,7 @@ const EXPECTED_KATS = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// File System Helpers (Atomic Permissions & No Partial Plaintext)
+// File System Helpers (Workspace Confinement, O_NOFOLLOW, Atomic Permissions)
 // ---------------------------------------------------------------------------
 
 function requireNonEmptyString(val, fieldName) {
@@ -76,19 +80,251 @@ function requireNonEmptyString(val, fieldName) {
   return val;
 }
 
-function ensureNotExisting(filePath, force, label) {
-  if (!force && fs.existsSync(filePath)) {
-    throw new Error(
-      `Refusing to overwrite existing ${label} at '${filePath}' (pass force: true to overwrite)`
-    );
+function getMaxPayloadBytes() {
+  const raw = process.env.PIVAULT_MCP_MAX_BYTES;
+  if (raw === undefined || raw.trim() === '') {
+    return DEFAULT_MAX_PAYLOAD_BYTES;
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid PIVAULT_MCP_MAX_BYTES environment variable: '${raw}'`);
+  }
+  return parsed;
+}
+
+function getWorkspaceRoot() {
+  const rawRoot =
+    process.env.PIVAULT_MCP_ROOT && process.env.PIVAULT_MCP_ROOT.trim().length > 0
+      ? process.env.PIVAULT_MCP_ROOT
+      : process.cwd();
+  return fs.realpathSync(path.resolve(rawRoot));
+}
+
+function isWithinRoot(candidate, root) {
+  const rel = path.relative(root, candidate);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function resolveConfinedPath(rawPath, fieldName) {
+  const val = requireNonEmptyString(rawPath, fieldName);
+  if (val.includes('\0')) {
+    throw new Error(`Invalid parameter '${fieldName}': NUL byte not permitted`);
+  }
+  const realRoot = getWorkspaceRoot();
+  const absInput = path.isAbsolute(val) ? path.resolve(val) : path.resolve(realRoot, val);
+
+  const base = path.basename(absInput);
+  if (!base || base === '.' || base === '..') {
+    throw new Error(`Invalid file path for '${fieldName}': '${val}'`);
+  }
+  const parentDir = path.dirname(absInput);
+
+  // Walk upward to deepest existing ancestor while validating confinement & rejecting dangling dir symlinks
+  let cur = parentDir;
+  const missing = [];
+  while (true) {
+    try {
+      fs.lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        const up = path.dirname(cur);
+        if (up === cur) {
+          throw new Error(`Cannot resolve parent directory for '${fieldName}': '${val}'`);
+        }
+        missing.unshift(path.basename(cur));
+        cur = up;
+        continue;
+      }
+      throw err;
+    }
+
+    let realCur;
+    try {
+      realCur = fs.realpathSync(cur);
+    } catch (_err) {
+      throw new Error(`Refusing to follow broken or dangling directory symlink for '${fieldName}': '${cur}'`);
+    }
+    const realCurStat = fs.statSync(realCur);
+    if (!realCurStat.isDirectory()) {
+      throw new Error(`Parent path for '${fieldName}' is not a directory: '${cur}'`);
+    }
+    if (!isWithinRoot(realCur, realRoot)) {
+      throw new Error(
+        `Path '${val}' escapes confined workspace root '${realRoot}' (set PIVAULT_MCP_ROOT to adjust root)`
+      );
+    }
+
+    for (const seg of missing) {
+      if (!seg || seg === '.' || seg === '..') {
+        throw new Error(`Invalid path segment in '${fieldName}': '${val}'`);
+      }
+    }
+
+    const canonicalDir = missing.length > 0 ? path.join(realCur, ...missing) : realCur;
+    const canonicalPath = path.join(canonicalDir, base);
+    if (!isWithinRoot(canonicalPath, realRoot)) {
+      throw new Error(
+        `Path '${val}' escapes confined workspace root '${realRoot}' (set PIVAULT_MCP_ROOT to adjust root)`
+      );
+    }
+
+    // Check target via lstatSync so BOTH live and dangling symlinks are caught immediately
+    try {
+      const targetStat = fs.lstatSync(canonicalPath);
+      if (targetStat.isSymbolicLink()) {
+        throw new Error(`Refusing to follow or overwrite symbolic link for '${fieldName}': '${canonicalPath}'`);
+      }
+    } catch (lstatErr) {
+      if (!lstatErr || lstatErr.code !== 'ENOENT') {
+        throw lstatErr;
+      }
+    }
+
+    return { canonicalPath, canonicalDir, realRoot };
   }
 }
 
-function writeFileExactMode(filePath, bytes, mode) {
+function assertTargetWritable(filePath, force, label) {
+  try {
+    const st = fs.lstatSync(filePath);
+    if (st.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symbolic link for ${label}: '${filePath}'`);
+    }
+    if (!st.isFile()) {
+      throw new Error(`Refusing to overwrite non-regular ${label}: '${filePath}'`);
+    }
+    if (!force) {
+      throw new Error(
+        `Refusing to overwrite existing ${label} at '${filePath}' (pass force: true to overwrite)`
+      );
+    }
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return;
+    }
+    throw err;
+  }
+}
+
+function readFileNoFollow(filePath, { exactBytes = null, maxBytes = getMaxPayloadBytes(), label = 'file' } = {}) {
+  const flags =
+    fs.constants.O_RDONLY |
+    (fs.constants.O_NOFOLLOW || 0) |
+    (fs.constants.O_NONBLOCK || 0);
+
+  let fd;
+  try {
+    fd = fs.openSync(filePath, flags);
+  } catch (err) {
+    if (err && err.code === 'ELOOP') {
+      throw new Error(`Refusing to follow symbolic link for ${label}: '${filePath}'`);
+    }
+    throw new Error(`Cannot open ${label} '${filePath}': ${err.message}`);
+  }
+
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) {
+      throw new Error(`Refusing to read non-regular ${label} (FIFO/device/directory): '${filePath}'`);
+    }
+    if (exactBytes !== null && st.size !== exactBytes) {
+      throw new Error(`Invalid ${label} size: expected exactly ${exactBytes} bytes, got ${st.size}`);
+    }
+    if (st.size > maxBytes) {
+      throw new Error(`${label} exceeds maximum allowed size (${st.size} > ${maxBytes} bytes)`);
+    }
+
+    // Buffer.alloc always allocates a dedicated unpooled ArrayBuffer so zero-copy views
+    // can be scrubbed in place via buf.fill(0) with zero unwiped heap copies.
+    const buf = Buffer.alloc(st.size);
+    let offset = 0;
+    while (offset < st.size) {
+      const n = fs.readSync(fd, buf, offset, st.size - offset, null);
+      if (n === 0) {
+        throw new Error(`Unexpected EOF while reading ${label}: '${filePath}'`);
+      }
+      offset += n;
+    }
+    const probe = Buffer.allocUnsafe(1);
+    if (fs.readSync(fd, probe, 0, 1, null) !== 0) {
+      throw new Error(`${label} changed size concurrently during read: '${filePath}'`);
+    }
+    return buf;
+  } finally {
+    try { fs.closeSync(fd); } catch (_e) { /* ignore */ }
+  }
+}
+
+function ensureDirConfined(canonicalDir, realRoot) {
+  fs.mkdirSync(canonicalDir, { recursive: true });
+  const realDir = fs.realpathSync(canonicalDir);
+  if (!isWithinRoot(realDir, realRoot)) {
+    throw new Error(`Output directory '${canonicalDir}' escaped workspace root '${realRoot}'`);
+  }
+}
+
+function writeFileExactMode(filePath, bytes, mode, { force = false, label = 'output file', realRoot } = {}) {
+  assertTargetWritable(filePath, force, label);
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC;
-  const fd = fs.openSync(filePath, flags, mode);
+  ensureDirConfined(dir, realRoot ?? getWorkspaceRoot());
+
+  const noFollow = fs.constants.O_NOFOLLOW || 0;
+
+  if (!force) {
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow;
+    let fd;
+    try {
+      fd = fs.openSync(filePath, flags, mode);
+    } catch (err) {
+      if (err && err.code === 'EEXIST') {
+        throw new Error(
+          `Refusing to overwrite existing ${label} at '${filePath}' (pass force: true to overwrite)`
+        );
+      }
+      if (err && err.code === 'ELOOP') {
+        throw new Error(`Refusing to follow symbolic link for ${label}: '${filePath}'`);
+      }
+      throw err;
+    }
+    try {
+      fs.fchmodSync(fd, mode);
+      let written = 0;
+      while (written < bytes.length) {
+        written += fs.writeSync(fd, bytes, written, bytes.length - written);
+      }
+      fs.fsyncSync(fd);
+    } catch (err) {
+      try { fs.closeSync(fd); } catch (_e) { /* ignore */ }
+      try { fs.unlinkSync(filePath); } catch (_e) { /* ignore */ }
+      throw err;
+    }
+    fs.closeSync(fd);
+    return;
+  }
+
+  // force === true: atomic sibling temp file (O_CREAT | O_EXCL | O_NOFOLLOW) + lstat check + rename
+  let tmpPath = null;
+  let fd = null;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const randHex = crypto.randomBytes(8).toString('hex');
+    const candidate = path.join(dir, `.pivault-mcp.tmp.${randHex}`);
+    try {
+      fd = fs.openSync(
+        candidate,
+        fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow,
+        mode
+      );
+      tmpPath = candidate;
+      break;
+    } catch (err) {
+      if (err && err.code === 'EEXIST') continue;
+      throw err;
+    }
+  }
+  if (fd === null || tmpPath === null) {
+    throw new Error(`Failed to allocate unique temporary file in '${dir}'`);
+  }
+
   try {
     fs.fchmodSync(fd, mode);
     let written = 0;
@@ -96,12 +332,22 @@ function writeFileExactMode(filePath, bytes, mode) {
       written += fs.writeSync(fd, bytes, written, bytes.length - written);
     }
     fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+
+    // Re-check right before rename so we never overwrite a symlink or non-regular file
+    assertTargetWritable(filePath, true, label);
+    fs.renameSync(tmpPath, filePath);
+    tmpPath = null;
   } catch (err) {
-    try { fs.closeSync(fd); } catch (_e) { /* ignore */ }
-    try { fs.unlinkSync(filePath); } catch (_e) { /* ignore */ }
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch (_e) { /* ignore */ }
+    }
+    if (tmpPath !== null) {
+      try { fs.unlinkSync(tmpPath); } catch (_e) { /* ignore */ }
+    }
     throw err;
   }
-  fs.closeSync(fd);
 }
 
 // ---------------------------------------------------------------------------
@@ -110,20 +356,40 @@ function writeFileExactMode(filePath, bytes, mode) {
 
 function toolKeyGen(args) {
   const outPrefix = requireNonEmptyString(args?.out_prefix, 'out_prefix');
+  if (outPrefix.endsWith('/') || outPrefix.endsWith(path.sep)) {
+    throw new Error(`Invalid parameter 'out_prefix': must not end with a directory separator`);
+  }
   const force = Boolean(args?.force);
 
-  const absPrefix = path.resolve(outPrefix);
-  const pubPath = `${absPrefix}.pub`;
-  const secPath = `${absPrefix}.sec`;
+  const pubResolved = resolveConfinedPath(`${outPrefix}.pub`, 'out_prefix');
+  const secResolved = resolveConfinedPath(`${outPrefix}.sec`, 'out_prefix');
+  const pubPath = pubResolved.canonicalPath;
+  const secPath = secResolved.canonicalPath;
 
-  ensureNotExisting(pubPath, force, 'public key');
-  ensureNotExisting(secPath, force, 'secret key');
+  // Check both targets upfront before creating anything
+  assertTargetWritable(pubPath, force, 'public key');
+  assertTargetWritable(secPath, force, 'secret key');
 
   const t0 = performance.now();
   const kp = pivaultKeyGen();
+  let pubWritten = false;
   try {
-    writeFileExactMode(secPath, kp.secFile, 0o600);
-    writeFileExactMode(pubPath, kp.pubFile, 0o644);
+    writeFileExactMode(pubPath, kp.pubFile, 0o644, {
+      force,
+      label: 'public key',
+      realRoot: pubResolved.realRoot
+    });
+    pubWritten = true;
+    writeFileExactMode(secPath, kp.secFile, 0o600, {
+      force,
+      label: 'secret key',
+      realRoot: secResolved.realRoot
+    });
+  } catch (err) {
+    if (pubWritten) {
+      try { fs.unlinkSync(pubPath); } catch (_e) { /* ignore */ }
+    }
+    throw err;
   } finally {
     // Immediately scrub secret key bytes from JS heap buffer
     kp.secFile.fill(0);
@@ -150,25 +416,43 @@ function toolKeyGen(args) {
 }
 
 async function toolSeal(args) {
-  const inputPath = path.resolve(requireNonEmptyString(args?.input_path, 'input_path'));
-  const pubPath = path.resolve(requireNonEmptyString(args?.pub_path, 'pub_path'));
-  const outputPath = path.resolve(requireNonEmptyString(args?.output_path, 'output_path'));
+  const inputResolved = resolveConfinedPath(args?.input_path, 'input_path');
+  const pubResolved = resolveConfinedPath(args?.pub_path, 'pub_path');
+  const outputResolved = resolveConfinedPath(args?.output_path, 'output_path');
   const force = Boolean(args?.force);
 
-  ensureNotExisting(outputPath, force, 'output file');
-  if (!fs.existsSync(inputPath)) {
-    throw new Error(`Input file not found: '${inputPath}'`);
-  }
-  if (!fs.existsSync(pubPath)) {
-    throw new Error(`Recipient public key not found: '${pubPath}'`);
-  }
+  const inputPath = inputResolved.canonicalPath;
+  const pubPath = pubResolved.canonicalPath;
+  const outputPath = outputResolved.canonicalPath;
+
+  assertTargetWritable(outputPath, force, 'output file');
 
   const t0 = performance.now();
-  const pubBytes = new Uint8Array(fs.readFileSync(pubPath));
-  const ptBytes = new Uint8Array(fs.readFileSync(inputPath));
-  const res = await pivaultEncrypt(pubBytes, ptBytes);
+  const maxBytes = getMaxPayloadBytes();
+  const pubBuf = readFileNoFollow(pubPath, {
+    exactBytes: PIVAULT_CONSTANTS.PUB_FILE_BYTES,
+    label: 'recipient public key'
+  });
+  const ptBuf = readFileNoFollow(inputPath, {
+    maxBytes,
+    label: 'plaintext input file'
+  });
 
-  writeFileExactMode(outputPath, res.sealedBytes, 0o644);
+  const pubBytes = new Uint8Array(pubBuf.buffer, pubBuf.byteOffset, pubBuf.byteLength);
+  const ptBytes = new Uint8Array(ptBuf.buffer, ptBuf.byteOffset, ptBuf.byteLength);
+
+  let res;
+  try {
+    res = await pivaultEncrypt(pubBytes, ptBytes);
+  } finally {
+    ptBuf.fill(0);
+  }
+
+  writeFileExactMode(outputPath, res.sealedBytes, 0o644, {
+    force,
+    label: 'output file',
+    realRoot: outputResolved.realRoot
+  });
   const elapsedMs = Number((performance.now() - t0).toFixed(2));
 
   return {
@@ -192,36 +476,51 @@ async function toolSeal(args) {
 }
 
 async function toolUnseal(args) {
-  const inputPath = path.resolve(requireNonEmptyString(args?.input_path, 'input_path'));
-  const secPath = path.resolve(requireNonEmptyString(args?.sec_path, 'sec_path'));
-  const outputPath = path.resolve(requireNonEmptyString(args?.output_path, 'output_path'));
+  const inputResolved = resolveConfinedPath(args?.input_path, 'input_path');
+  const secResolved = resolveConfinedPath(args?.sec_path, 'sec_path');
+  const outputResolved = resolveConfinedPath(args?.output_path, 'output_path');
   const force = Boolean(args?.force);
 
-  ensureNotExisting(outputPath, force, 'output file');
-  if (!fs.existsSync(inputPath)) {
-    throw new Error(`Sealed container not found: '${inputPath}'`);
-  }
-  if (!fs.existsSync(secPath)) {
-    throw new Error(`Secret key not found: '${secPath}'`);
-  }
+  const inputPath = inputResolved.canonicalPath;
+  const secPath = secResolved.canonicalPath;
+  const outputPath = outputResolved.canonicalPath;
+
+  assertTargetWritable(outputPath, force, 'output file');
 
   const t0 = performance.now();
-  const secBytes = new Uint8Array(fs.readFileSync(secPath));
-  const ctBytes = new Uint8Array(fs.readFileSync(inputPath));
+  const maxBytes = getMaxPayloadBytes();
+  const secBuf = readFileNoFollow(secPath, {
+    exactBytes: PIVAULT_CONSTANTS.SEC_FILE_BYTES,
+    label: 'secret key'
+  });
+
+  // Zero-copy Uint8Array view over secBuf's dedicated ArrayBuffer so secBuf.fill(0)
+  // wipes the exact bytes used by pivaultDecrypt with zero unwiped heap copy.
+  const secBytes = new Uint8Array(secBuf.buffer, secBuf.byteOffset, secBuf.byteLength);
 
   let res;
   try {
+    const ctBuf = readFileNoFollow(inputPath, {
+      maxBytes,
+      label: 'sealed container'
+    });
+    const ctBytes = new Uint8Array(ctBuf.buffer, ctBuf.byteOffset, ctBuf.byteLength);
+
     // Authenticates header, all 3 KEMs, every chunk GCM tag, final flag, and exact EOF
     // BEFORE any output file is created on disk.
     res = await pivaultDecrypt(secBytes, ctBytes);
   } finally {
-    // Always wipe secret key buffer from memory even on authentication failure
-    secBytes.fill(0);
+    // Always wipe the backing secret key buffer in place even on error or auth failure
+    secBuf.fill(0);
   }
 
   const plaintextSha256 = crypto.createHash('sha256').update(res.plaintext).digest('hex');
   try {
-    writeFileExactMode(outputPath, res.plaintext, 0o600);
+    writeFileExactMode(outputPath, res.plaintext, 0o600, {
+      force,
+      label: 'output file',
+      realRoot: outputResolved.realRoot
+    });
   } finally {
     res.plaintext.fill(0);
   }
@@ -242,11 +541,14 @@ async function toolUnseal(args) {
 }
 
 function toolInspect(args) {
-  const inputPath = path.resolve(requireNonEmptyString(args?.input_path, 'input_path'));
-  if (!fs.existsSync(inputPath)) {
-    throw new Error(`Sealed container not found: '${inputPath}'`);
-  }
-  const bytes = new Uint8Array(fs.readFileSync(inputPath));
+  const inputResolved = resolveConfinedPath(args?.input_path, 'input_path');
+  const inputPath = inputResolved.canonicalPath;
+  const maxBytes = getMaxPayloadBytes();
+  const buf = readFileNoFollow(inputPath, {
+    maxBytes,
+    label: 'sealed container'
+  });
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   const info = pivaultInspect(bytes);
 
   return {
@@ -359,7 +661,7 @@ const TOOLS = [
     },
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false
     }
@@ -394,7 +696,7 @@ const TOOLS = [
     },
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false
     }
@@ -429,7 +731,7 @@ const TOOLS = [
     },
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false
     }
@@ -667,9 +969,19 @@ async function handleRequest(msg) {
   }
 }
 
-// Serialized stdin message pump
+// Serialized stdin message pump (strict 1 MiB cap on rawBuffer and RPC frames)
 let rawBuffer = Buffer.alloc(0);
 let queue = Promise.resolve();
+let discardingOversizedLine = false;
+let discardingLspBytes = 0;
+
+function enqueueError(id, code, message) {
+  queue = queue.then(() => {
+    sendError(id, code, message);
+  }).catch((err) => {
+    process.stderr.write(`[pivault-mcp] unhandled error: ${err}\n`);
+  });
+}
 
 function enqueuePayload(jsonText) {
   queue = queue.then(async () => {
@@ -703,15 +1015,45 @@ function drainBuffer() {
     if (prefix.startsWith('Content-Length:')) {
       transportFraming = 'lsp';
       const sepIdx = rawBuffer.indexOf('\r\n\r\n');
-      if (sepIdx === -1) break;
+      if (sepIdx === -1) {
+        if (rawBuffer.length > MAX_LSP_HEADER_BYTES) {
+          enqueueError(null, -32600, `LSP header exceeds maximum size (${MAX_LSP_HEADER_BYTES} bytes)`);
+          rawBuffer = Buffer.alloc(0);
+          discardingOversizedLine = true;
+        }
+        break;
+      }
+      if (sepIdx > MAX_LSP_HEADER_BYTES) {
+        enqueueError(null, -32600, `LSP header exceeds maximum size (${MAX_LSP_HEADER_BYTES} bytes)`);
+        rawBuffer = Buffer.alloc(0);
+        break;
+      }
       const header = rawBuffer.subarray(0, sepIdx).toString('ascii');
       const match = /Content-Length:\s*(\d+)/i.exec(header);
       if (!match) {
-        sendError(null, -32700, 'Malformed Content-Length header');
+        enqueueError(null, -32700, 'Malformed Content-Length header');
         rawBuffer = Buffer.alloc(0);
         break;
       }
       const contentLen = parseInt(match[1], 10);
+      if (!Number.isSafeInteger(contentLen) || contentLen < 0 || contentLen > MAX_RPC_FRAME_BYTES) {
+        enqueueError(
+          null,
+          -32600,
+          `JSON-RPC frame exceeds maximum size (${MAX_RPC_FRAME_BYTES} bytes)`
+        );
+        const bodyStart = sepIdx + 4;
+        const alreadyHave = Math.max(0, rawBuffer.length - bodyStart);
+        if (Number.isSafeInteger(contentLen) && contentLen > alreadyHave) {
+          discardingLspBytes = contentLen - alreadyHave;
+          rawBuffer = Buffer.alloc(0);
+        } else if (Number.isSafeInteger(contentLen) && contentLen >= 0) {
+          rawBuffer = rawBuffer.subarray(bodyStart + contentLen);
+        } else {
+          rawBuffer = Buffer.alloc(0);
+        }
+        continue;
+      }
       const bodyStart = sepIdx + 4;
       if (rawBuffer.length < bodyStart + contentLen) break;
       const body = rawBuffer.subarray(bodyStart, bodyStart + contentLen).toString('utf8');
@@ -720,7 +1062,27 @@ function drainBuffer() {
     } else {
       // Standard MCP stdio newline-delimited JSON-RPC 2.0
       const nlIdx = rawBuffer.indexOf(0x0a);
-      if (nlIdx === -1) break;
+      if (nlIdx === -1) {
+        if (rawBuffer.length > MAX_RPC_FRAME_BYTES) {
+          enqueueError(
+            null,
+            -32600,
+            `JSON-RPC frame exceeds maximum size (${MAX_RPC_FRAME_BYTES} bytes)`
+          );
+          rawBuffer = Buffer.alloc(0);
+          discardingOversizedLine = true;
+        }
+        break;
+      }
+      if (nlIdx > MAX_RPC_FRAME_BYTES) {
+        enqueueError(
+          null,
+          -32600,
+          `JSON-RPC frame exceeds maximum size (${MAX_RPC_FRAME_BYTES} bytes)`
+        );
+        rawBuffer = rawBuffer.subarray(nlIdx + 1);
+        continue;
+      }
       const line = rawBuffer.subarray(0, nlIdx).toString('utf8').trim();
       rawBuffer = rawBuffer.subarray(nlIdx + 1);
       if (line.length > 0) {
@@ -730,15 +1092,81 @@ function drainBuffer() {
   }
 }
 
+function feedStdinChunk(chunk) {
+  let slice = chunk;
+  while (slice.length > 0) {
+    if (discardingLspBytes > 0) {
+      if (slice.length <= discardingLspBytes) {
+        discardingLspBytes -= slice.length;
+        return;
+      }
+      slice = slice.subarray(discardingLspBytes);
+      discardingLspBytes = 0;
+      continue;
+    }
+
+    if (discardingOversizedLine) {
+      const nl = slice.indexOf(0x0a);
+      if (nl === -1) {
+        return;
+      }
+      discardingOversizedLine = false;
+      slice = slice.subarray(nl + 1);
+      continue;
+    }
+
+    const available = MAX_RPC_FRAME_BYTES - rawBuffer.length;
+    if (slice.length <= available) {
+      rawBuffer = Buffer.concat([rawBuffer, slice]);
+      drainBuffer();
+      return;
+    }
+
+    // Chunk would exceed MAX_RPC_FRAME_BYTES: process up to any valid newline within budget first
+    const head = slice.subarray(0, available);
+    const nlInHead = head.indexOf(0x0a);
+    if (nlInHead !== -1) {
+      rawBuffer = Buffer.concat([rawBuffer, slice.subarray(0, nlInHead + 1)]);
+      slice = slice.subarray(nlInHead + 1);
+      drainBuffer();
+      continue;
+    }
+
+    // No newline within 1 MiB cap -> reject oversized frame cleanly without growing rawBuffer
+    rawBuffer = Buffer.alloc(0);
+    enqueueError(
+      null,
+      -32600,
+      `JSON-RPC frame exceeds maximum size (${MAX_RPC_FRAME_BYTES} bytes)`
+    );
+    const nlLater = slice.indexOf(0x0a);
+    if (nlLater === -1) {
+      discardingOversizedLine = true;
+      return;
+    }
+    slice = slice.subarray(nlLater + 1);
+  }
+}
+
 process.stdin.on('data', (chunk) => {
-  rawBuffer = Buffer.concat([rawBuffer, chunk]);
-  drainBuffer();
+  feedStdinChunk(chunk);
 });
 
 process.stdin.on('end', () => {
-  const trailing = rawBuffer.toString('utf8').trim();
-  if (trailing.length > 0 && !trailing.startsWith('Content-Length:')) {
-    enqueuePayload(trailing);
+  if (!discardingOversizedLine && discardingLspBytes === 0 && rawBuffer.length > 0) {
+    if (rawBuffer.length > MAX_RPC_FRAME_BYTES) {
+      enqueueError(
+        null,
+        -32600,
+        `JSON-RPC frame exceeds maximum size (${MAX_RPC_FRAME_BYTES} bytes)`
+      );
+    } else {
+      const trailing = rawBuffer.toString('utf8').trim();
+      if (trailing.length > 0 && !trailing.startsWith('Content-Length:')) {
+        enqueuePayload(trailing);
+      }
+    }
   }
+  rawBuffer = Buffer.alloc(0);
   queue.finally(() => process.exit(0));
 });

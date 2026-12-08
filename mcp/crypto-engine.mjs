@@ -1,10 +1,11 @@
 /**
  * brave.new Zero-Dependency ES2022 Cryptographic Engine
  *
- * Bit-exact standalone implementations:
+ * Bit-exact standalone implementations (portable JS functional reference;
+ * use the native C11 libpihqc.a / pi-vault library for hardware constant-time execution):
  *   1. FIPS 202 Keccak-f[1600]: SHAKE128, SHAKE256, SHA3-256, SHA3-512 (32-bit split lanes)
  *   2. pi-HQC-128, pi-HQC-192, pi-HQC-256 (matching C11 src/pihqc.c bit-for-bit)
- *   3. RFC 7748 X25519 (pure BigInt constant-time Montgomery ladder)
+ *   3. RFC 7748 X25519 (pure BigInt Montgomery ladder; portable JS functional reference)
  *   4. NIST FIPS 203 ML-KEM-1024 (pure JS NTT, K-PKE, IND-CCA2 KEM)
  *   5. AES-256-GCM (WebCrypto crypto.subtle with bit-exact pure-JS fallback for non-secure contexts)
  *   6. Exact .pivault v1 wire format (compatible with native C11 pi-vault CLI)
@@ -584,7 +585,7 @@ function rsDecode(rcv, p) {
     syn[j] = acc;
   }
 
-  // 2. Berlekamp-Massey (branchless structure matching C11)
+  // 2. Berlekamp-Massey (portable JS functional reference matching C11 structure)
   sigma[0] = 1;
   B[1] = 1;
   let L = 0;
@@ -1100,7 +1101,7 @@ export function pihqcDecaps(level, ct, dk) {
   const yDec = polyXor(v, piUy);
   const mPrime = codeDecode(yDec, p);
 
-  // Constant-time FO re-encryption
+  // FO re-encryption (portable JS functional reference; constant-time impl is in C11 libpihqc.a)
   const { r1: r1p, suppR2: suppR2p, e: ep } = pihqcExpandNoise(mPrime, ek, salt, p);
   const hr2p = gf2xMulBySupport(h, suppR2p, p.n, p.nU32, p.lastU32Mask);
   const up = polyXor(r1p, hr2p);
@@ -1120,7 +1121,7 @@ export function pihqcDecaps(level, ct, dk) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. RFC 7748 X25519 (Pure BigInt Constant-Time Montgomery Ladder)
+// 3. RFC 7748 X25519 (Pure BigInt Montgomery Ladder, Portable Functional Reference)
 // ---------------------------------------------------------------------------
 
 const X25519_P = (1n << 255n) - 19n;

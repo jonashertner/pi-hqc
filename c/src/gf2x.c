@@ -15,6 +15,7 @@
  */
 
 #include "pihqc_internal.h"
+#include <stdlib.h>
 #include <string.h>
 
 #if !defined(PIHQC_FORCE_PORTABLE_GF2X) && (defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_AES))
@@ -188,12 +189,12 @@ static void karatsuba_mul(uint64_t *c, const uint64_t *a, const uint64_t *b,
     }
 }
 
-void pihqc_gf2x_mul(uint64_t *out, const uint64_t *a, const uint64_t *b,
-                    const pihqc_params_t *p) {
-    uint64_t prod[2U * PIHQC_MAX_N_U64];
-    uint64_t scratch[10240];
-
+void pihqc_gf2x_mul_ws(uint64_t *out, const uint64_t *a, const uint64_t *b,
+                       const pihqc_params_t *p, uint64_t *ws_u64) {
     uint32_t len = p->n_u64;
+    uint64_t *prod = ws_u64;
+    uint64_t *scratch = ws_u64 + 2U * (size_t)len;
+
     karatsuba_mul(prod, a, b, len, scratch);
 
     /* Exact reduction modulo (X^n - 1): out[k] = prod[k] ^ prod[k + n] */
@@ -207,8 +208,23 @@ void pihqc_gf2x_mul(uint64_t *out, const uint64_t *a, const uint64_t *b,
     }
     out[len - 1U] &= p->last_u64_mask;
 
-    pihqc_secure_zero(prod, 2U * len * sizeof(uint64_t));
-    pihqc_secure_zero(scratch, sizeof(scratch));
+    pihqc_secure_zero(ws_u64, PIHQC_GF2X_WS_U64(len) * sizeof(uint64_t));
+}
+
+int pihqc_gf2x_mul(uint64_t *out, const uint64_t *a, const uint64_t *b,
+                   const pihqc_params_t *p) {
+    if (!out || !a || !b || !p) {
+        return -1;
+    }
+    size_t ws_words = PIHQC_GF2X_WS_U64(p->n_u64);
+    uint64_t *ws = (uint64_t *)calloc(ws_words, sizeof(uint64_t));
+    if (!ws) {
+        return -1;
+    }
+    pihqc_gf2x_mul_ws(out, a, b, p, ws);
+    pihqc_secure_zero(ws, ws_words * sizeof(uint64_t));
+    free(ws);
+    return 0;
 }
 
 /* -------------------------------------------------------------------------
@@ -298,11 +314,10 @@ static inline uint32_t lemire_u32_unbiased(xof_u32_stream_t *st, uint32_t range)
     return (uint32_t)(m >> 32);
 }
 
-void pihqc_sample_perm_unbiased(uint32_t *perm_out, pihqc_keccak_ctx *xof,
-                                uint32_t n, uint32_t n_code) {
-    uint32_t pool[PIHQC_MAX_N];
+void pihqc_sample_perm_unbiased_ws(uint32_t *perm_out, pihqc_keccak_ctx *xof,
+                                   uint32_t n, uint32_t n_code, uint32_t *pool_ws) {
     for (uint32_t i = 0; i < n; ++i) {
-        pool[i] = i;
+        pool_ws[i] = i;
     }
 
     xof_u32_stream_t st;
@@ -312,12 +327,28 @@ void pihqc_sample_perm_unbiased(uint32_t *perm_out, pihqc_keccak_ctx *xof,
     for (uint32_t i = 0; i < n_code; ++i) {
         uint32_t offset = lemire_u32_unbiased(&st, n - i);
         uint32_t j = i + offset;
-        uint32_t tmp = pool[i];
-        pool[i] = pool[j];
-        pool[j] = tmp;
+        uint32_t tmp = pool_ws[i];
+        pool_ws[i] = pool_ws[j];
+        pool_ws[j] = tmp;
     }
 
-    memcpy(perm_out, pool, (size_t)n_code * sizeof(uint32_t));
+    if (perm_out != pool_ws) {
+        memcpy(perm_out, pool_ws, (size_t)n_code * sizeof(uint32_t));
+    }
+}
+
+int pihqc_sample_perm_unbiased(uint32_t *perm_out, pihqc_keccak_ctx *xof,
+                               uint32_t n, uint32_t n_code) {
+    if (!perm_out || !xof || n == 0U || n_code > n) {
+        return -1;
+    }
+    uint32_t *pool = (uint32_t *)calloc((size_t)n, sizeof(uint32_t));
+    if (!pool) {
+        return -1;
+    }
+    pihqc_sample_perm_unbiased_ws(perm_out, xof, n, n_code, pool);
+    free(pool);
+    return 0;
 }
 
 void pihqc_apply_perm_trunc(uint64_t *out_code, const uint64_t *in_poly,

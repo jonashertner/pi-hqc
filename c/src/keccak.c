@@ -345,11 +345,12 @@ void pihqc_sha3_512(uint8_t out[64], const uint8_t *in, size_t in_len) {
     pihqc_sha3_512_final(&ctx, out);
 }
 
-/* Secure zeroization */
+/* Secure zeroization (compiler-elision-proof via volatile function pointer) */
+static void *(*const volatile pihqc_memset_volatile)(void *, int, size_t) = memset;
+
 void pihqc_secure_zero(void *ptr, size_t len) {
-    volatile uint8_t *p = (volatile uint8_t *)ptr;
-    while (len--) {
-        *p++ = 0;
+    if (ptr != NULL && len > 0U) {
+        pihqc_memset_volatile(ptr, 0, len);
     }
 }
 

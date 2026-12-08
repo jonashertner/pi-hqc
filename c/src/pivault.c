@@ -14,6 +14,9 @@
  */
 
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1
+#endif
 
 #include "pihqc.h"
 #include "pihqc_internal.h"
@@ -81,10 +84,50 @@ static void print_ossl_err(const char *context) {
     ERR_print_errors_fp(stderr);
 }
 
+static int open_input_regular(const char *path, FILE **out_fp, struct stat *out_st) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) {
+        if (errno == ELOOP) {
+            fprintf(stderr, "error: refusing to follow symbolic link '%s'\n", path);
+        } else {
+            fprintf(stderr, "error: cannot open '%s': %s\n", path, strerror(errno));
+        }
+        return -1;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        fprintf(stderr, "error: cannot stat '%s': %s\n", path, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        fprintf(stderr, "error: refusing to read non-regular file '%s'\n", path);
+        close(fd);
+        return -1;
+    }
+    FILE *fp = fdopen(fd, "rb");
+    if (!fp) {
+        fprintf(stderr, "error: fdopen failed on '%s': %s\n", path, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    if (out_st) {
+        *out_st = st;
+    }
+    *out_fp = fp;
+    return 0;
+}
+
 static int read_exact_file(const char *path, uint8_t *buf, size_t expected_len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "error: cannot open '%s': %s\n", path, strerror(errno));
+    FILE *f = NULL;
+    struct stat st;
+    if (open_input_regular(path, &f, &st) != 0) {
+        return -1;
+    }
+    if (st.st_size < 0 || (uint64_t)st.st_size != (uint64_t)expected_len) {
+        fclose(f);
+        fprintf(stderr, "error: invalid file size for '%s' (expected exactly %zu bytes)\n",
+                path, expected_len);
         return -1;
     }
     size_t got = fread(buf, 1, expected_len, f);
@@ -111,22 +154,149 @@ static int write_exact_fd(int fd, const uint8_t *buf, size_t len) {
     return 0;
 }
 
-static int write_file_mode(const char *path, const uint8_t *buf, size_t len, mode_t mode) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+static int check_target_not_symlink(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) == 0) {
+        if (S_ISLNK(st.st_mode)) {
+            fprintf(stderr, "error: refusing to overwrite symbolic link '%s'\n", path);
+            return -1;
+        }
+        if (!S_ISREG(st.st_mode)) {
+            fprintf(stderr, "error: refusing to overwrite non-regular file '%s'\n", path);
+            return -1;
+        }
+    } else if (errno != ENOENT) {
+        fprintf(stderr, "error: cannot inspect target path '%s': %s\n", path, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+static int create_sibling_temp(const char *target_path, mode_t mode,
+                               char *tmp_path_out, size_t tmp_cap) {
+    const char *slash = strrchr(target_path, '/');
+    size_t dir_len = slash ? (size_t)(slash - target_path + 1) : 0U;
+
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        uint8_t rnd[8];
+        if (pihqc_randombytes(rnd, sizeof(rnd)) != 0) {
+            fprintf(stderr, "error: CSPRNG failed creating temporary file\n");
+            return -1;
+        }
+        int n = snprintf(tmp_path_out, tmp_cap,
+                         "%.*s.pivault.tmp.%02x%02x%02x%02x%02x%02x%02x%02x",
+                         (int)dir_len, dir_len ? target_path : "",
+                         rnd[0], rnd[1], rnd[2], rnd[3],
+                         rnd[4], rnd[5], rnd[6], rnd[7]);
+        if (n < 0 || (size_t)n >= tmp_cap) {
+            fprintf(stderr, "error: output path too long for temporary sibling file\n");
+            return -1;
+        }
+        int fd = open(tmp_path_out, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
+        if (fd < 0) {
+            if (errno == EEXIST) {
+                continue;
+            }
+            fprintf(stderr, "error: cannot create temporary file '%s': %s\n",
+                    tmp_path_out, strerror(errno));
+            return -1;
+        }
+        if (fchmod(fd, mode) != 0) {
+            fprintf(stderr, "error: fchmod failed on '%s': %s\n", tmp_path_out, strerror(errno));
+            close(fd);
+            unlink(tmp_path_out);
+            return -1;
+        }
+        return fd;
+    }
+    fprintf(stderr, "error: could not allocate unique temporary file next to '%s'\n", target_path);
+    return -1;
+}
+
+static int commit_temp_file(const char *tmp_path, const char *out_path, int force) {
+    if (check_target_not_symlink(out_path) != 0) {
+        return -1;
+    }
+    if (force) {
+        if (rename(tmp_path, out_path) != 0) {
+            fprintf(stderr, "error: atomic rename failed for '%s': %s\n", out_path, strerror(errno));
+            return -1;
+        }
+        return 0;
+    }
+    if (link(tmp_path, out_path) == 0) {
+        if (unlink(tmp_path) != 0) {
+            fprintf(stderr, "warning: could not remove temporary file '%s': %s\n",
+                    tmp_path, strerror(errno));
+        }
+        return 0;
+    }
+    if (errno == EEXIST) {
+        fprintf(stderr, "error: refusing to overwrite existing '%s' (pass -f or --force to overwrite)\n",
+                out_path);
+        return -1;
+    }
+    if (errno == EPERM || errno == ENOTSUP) {
+        struct stat st;
+        if (lstat(out_path, &st) == 0) {
+            fprintf(stderr, "error: refusing to overwrite existing '%s' (pass -f or --force to overwrite)\n",
+                    out_path);
+            return -1;
+        }
+        if (errno != ENOENT) {
+            fprintf(stderr, "error: cannot inspect '%s': %s\n", out_path, strerror(errno));
+            return -1;
+        }
+        if (rename(tmp_path, out_path) != 0) {
+            fprintf(stderr, "error: atomic rename failed for '%s': %s\n", out_path, strerror(errno));
+            return -1;
+        }
+        return 0;
+    }
+    fprintf(stderr, "error: failed to commit '%s': %s\n", out_path, strerror(errno));
+    return -1;
+}
+
+static int write_file_mode(const char *path, const uint8_t *buf, size_t len,
+                           mode_t mode, int force) {
+    if (check_target_not_symlink(path) != 0) {
+        return -1;
+    }
+    int flags = O_WRONLY | O_CREAT | O_NOFOLLOW | (force ? O_TRUNC : O_EXCL);
+    int fd = open(path, flags, mode);
     if (fd < 0) {
-        fprintf(stderr, "error: cannot create '%s': %s\n", path, strerror(errno));
+        if (errno == EEXIST) {
+            fprintf(stderr, "error: refusing to overwrite existing '%s' (pass -f or --force to overwrite)\n",
+                    path);
+        } else if (errno == ELOOP) {
+            fprintf(stderr, "error: refusing to follow symbolic link '%s'\n", path);
+        } else {
+            fprintf(stderr, "error: cannot create '%s': %s\n", path, strerror(errno));
+        }
+        return -1;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        fprintf(stderr, "error: refusing to write to non-regular file '%s'\n", path);
+        close(fd);
         return -1;
     }
     if (fchmod(fd, mode) != 0) {
         fprintf(stderr, "error: fchmod failed on '%s': %s\n", path, strerror(errno));
         close(fd);
-        unlink(path);
+        if (!force) unlink(path);
         return -1;
     }
     if (write_exact_fd(fd, buf, len) != 0) {
         fprintf(stderr, "error: write failed on '%s': %s\n", path, strerror(errno));
         close(fd);
-        unlink(path);
+        if (!force) unlink(path);
+        return -1;
+    }
+    if (fsync(fd) != 0) {
+        fprintf(stderr, "error: fsync failed on '%s': %s\n", path, strerror(errno));
+        close(fd);
+        if (!force) unlink(path);
         return -1;
     }
     if (close(fd) != 0) {
@@ -198,9 +368,9 @@ static void build_chunk_nonce_and_aad(uint8_t nonce[PIV_NONCE_BYTES],
 }
 
 /* -------------------------------------------------------------------------
- * Subcommand 1: keygen -o <prefix>
+ * Subcommand 1: keygen -o <prefix> [-f|--force]
  * ------------------------------------------------------------------------- */
-static int cmd_keygen(const char *prefix) {
+static int cmd_keygen(const char *prefix, int force) {
     int rc = 1;
     EVP_PKEY *x_kp = NULL;
     EVP_PKEY *m_kp = NULL;
@@ -211,6 +381,19 @@ static int cmd_keygen(const char *prefix) {
     uint8_t pub_file[PIV_PUB_FILE_BYTES];
     uint8_t sec_file[PIV_SEC_FILE_BYTES];
     uint8_t pk_hash[32];
+
+    char pub_path[4096], sec_path[4096];
+    if (snprintf(pub_path, sizeof(pub_path), "%s.pub", prefix) >= (int)sizeof(pub_path) ||
+        snprintf(sec_path, sizeof(sec_path), "%s.sec", prefix) >= (int)sizeof(sec_path)) {
+        fprintf(stderr, "error: output path prefix too long\n");
+        goto cleanup;
+    }
+
+    /* Fail fast on symlinks or non-regular targets before generating keys */
+    if (check_target_not_symlink(pub_path) != 0 ||
+        check_target_not_symlink(sec_path) != 0) {
+        goto cleanup;
+    }
 
     size_t len = 0;
 
@@ -274,15 +457,11 @@ static int cmd_keygen(const char *prefix) {
     memcpy(sec_file + off, m_pk, MLKEM1024_PK_BYTES); off += MLKEM1024_PK_BYTES;
     memcpy(sec_file + off, h_dk, PIHQC256_DK_BYTES);
 
-    char pub_path[1024], sec_path[1024];
-    if (snprintf(pub_path, sizeof(pub_path), "%s.pub", prefix) >= (int)sizeof(pub_path) ||
-        snprintf(sec_path, sizeof(sec_path), "%s.sec", prefix) >= (int)sizeof(sec_path)) {
-        fprintf(stderr, "error: output path prefix too long\n");
+    if (write_file_mode(pub_path, pub_file, sizeof(pub_file), 0644, force) != 0) goto cleanup;
+    if (write_file_mode(sec_path, sec_file, sizeof(sec_file), 0600, force) != 0) {
+        unlink(pub_path);
         goto cleanup;
     }
-
-    if (write_file_mode(pub_path, pub_file, sizeof(pub_file), 0644) != 0) goto cleanup;
-    if (write_file_mode(sec_path, sec_file, sizeof(sec_file), 0600) != 0) goto cleanup;
 
     compute_pk_hash(pk_hash, x_pk, m_pk, h_ek);
     printf("Generated pi-vault Triple-Hybrid Keypair (X25519 + ML-KEM-1024 + pi-HQC-256):\n");
@@ -306,11 +485,15 @@ cleanup:
 }
 
 /* -------------------------------------------------------------------------
- * Subcommand 2: encrypt -r <recipient.pub> -i <in> -o <out>
+ * Subcommand 2: encrypt -r <recipient.pub> -i <in> -o <out> [-f|--force]
  * ------------------------------------------------------------------------- */
-static int cmd_encrypt(const char *pub_path, const char *in_path, const char *out_path) {
+static int cmd_encrypt(const char *pub_path, const char *in_path,
+                       const char *out_path, int force) {
     int rc = 1;
-    FILE *fin = NULL, *fout = NULL;
+    FILE *fin = NULL;
+    int out_fd = -1;
+    int tmp_created = 0;
+    char tmp_path[4096];
     EVP_PKEY *x_eph = NULL, *x_peer = NULL, *m_peer = NULL;
     EVP_PKEY_CTX *x_ctx = NULL, *m_ctx = NULL;
     EVP_CIPHER_CTX *aead = NULL;
@@ -324,13 +507,29 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
     uint8_t ct_mlkem[MLKEM1024_CT_BYTES], ss_mlkem[MLKEM1024_SS_BYTES];
     uint8_t ct_pihqc[PIHQC256_CT_BYTES], ss_pihqc[PIHQC_SS_BYTES];
     uint8_t master64[64];
+    uint8_t nonce[PIV_NONCE_BYTES];
+    memset(nonce, 0, sizeof(nonce));
 
     uint8_t *cur_buf  = NULL;
     uint8_t *next_buf = NULL;
     uint8_t *ct_buf   = NULL;
 
+    if (check_target_not_symlink(out_path) != 0) goto cleanup;
+    if (!force) {
+        struct stat out_st;
+        if (lstat(out_path, &out_st) == 0) {
+            fprintf(stderr, "error: refusing to overwrite existing '%s' (pass -f or --force to overwrite)\n",
+                    out_path);
+            goto cleanup;
+        }
+    }
+
     if (read_exact_file(pub_path, pub_file, sizeof(pub_file)) != 0) goto cleanup;
+    uint16_t pub_ver   = (uint16_t)pub_file[8] | ((uint16_t)pub_file[9] << 8);
+    uint16_t pub_suite = (uint16_t)pub_file[10] | ((uint16_t)pub_file[11] << 8);
     if (memcmp(pub_file, PIV_PUB_MAGIC, 8U) != 0 ||
+        pub_ver != PIV_VERSION ||
+        pub_suite != PIV_SUITE_TRIPLE_L5 ||
         load_le32(pub_file + 12U) != PIV_RAW_PUB_BYTES) {
         fprintf(stderr, "error: invalid recipient public key format in '%s'\n", pub_path);
         goto cleanup;
@@ -412,19 +611,15 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
 
     pihqc_sha3_256(header_hash, hdr, sizeof(hdr));
 
-    /* 6. Stream chunks through AES-256-GCM */
-    fin = fopen(in_path, "rb");
-    if (!fin) {
-        fprintf(stderr, "error: cannot open input '%s': %s\n", in_path, strerror(errno));
-        goto cleanup;
-    }
-    fout = fopen(out_path, "wb");
-    if (!fout) {
-        fprintf(stderr, "error: cannot open output '%s': %s\n", out_path, strerror(errno));
-        goto cleanup;
-    }
-    if (fwrite(hdr, 1, sizeof(hdr), fout) != sizeof(hdr)) {
-        fprintf(stderr, "error: failed writing header to '%s'\n", out_path);
+    /* 6. Stream chunks through AES-256-GCM into an atomic sibling temp file */
+    if (open_input_regular(in_path, &fin, NULL) != 0) goto cleanup;
+
+    out_fd = create_sibling_temp(out_path, 0644, tmp_path, sizeof(tmp_path));
+    if (out_fd < 0) goto cleanup;
+    tmp_created = 1;
+
+    if (write_exact_fd(out_fd, hdr, sizeof(hdr)) != 0) {
+        fprintf(stderr, "error: failed writing header to '%s'\n", tmp_path);
         goto cleanup;
     }
 
@@ -458,7 +653,7 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
             final_flag = (next_len == 0) ? 1U : 0U;
         }
 
-        uint8_t nonce[PIV_NONCE_BYTES], aad[45], tag[PIV_TAG_BYTES], prefix[5];
+        uint8_t aad[45], tag[PIV_TAG_BYTES], prefix[5];
         build_chunk_nonce_and_aad(nonce, aad, nonce_prefix, header_hash,
                                   chunk_idx, final_flag, (uint32_t)cur_len);
 
@@ -485,10 +680,10 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
 
         store_le32(prefix, (uint32_t)cur_len);
         prefix[4] = final_flag;
-        if (fwrite(prefix, 1, sizeof(prefix), fout) != sizeof(prefix) ||
-            (cur_len > 0 && fwrite(ct_buf, 1, cur_len, fout) != cur_len) ||
-            fwrite(tag, 1, sizeof(tag), fout) != sizeof(tag)) {
-            fprintf(stderr, "error: write failure on '%s'\n", out_path);
+        if (write_exact_fd(out_fd, prefix, sizeof(prefix)) != 0 ||
+            (cur_len > 0 && write_exact_fd(out_fd, ct_buf, cur_len) != 0) ||
+            write_exact_fd(out_fd, tag, sizeof(tag)) != 0) {
+            fprintf(stderr, "error: write failure on '%s'\n", tmp_path);
             goto cleanup;
         }
 
@@ -503,13 +698,23 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
         next_buf = swap;
         cur_len = next_len;
     }
+    pihqc_secure_zero(nonce, sizeof(nonce));
 
-    if (fclose(fout) != 0) {
-        fout = NULL;
-        fprintf(stderr, "error: close failed on '%s'\n", out_path);
+    if (fsync(out_fd) != 0) {
+        fprintf(stderr, "error: fsync failed on '%s': %s\n", tmp_path, strerror(errno));
         goto cleanup;
     }
-    fout = NULL;
+    if (close(out_fd) != 0) {
+        out_fd = -1;
+        fprintf(stderr, "error: close failed on '%s': %s\n", tmp_path, strerror(errno));
+        goto cleanup;
+    }
+    out_fd = -1;
+
+    if (commit_temp_file(tmp_path, out_path, force) != 0) {
+        goto cleanup;
+    }
+    tmp_created = 0;
 
     printf("Sealed '%s' -> '%s' (%llu plaintext bytes, %llu chunk(s), %u B hybrid header).\n",
            in_path, out_path, (unsigned long long)total_pt,
@@ -518,10 +723,8 @@ static int cmd_encrypt(const char *pub_path, const char *in_path, const char *ou
 
 cleanup:
     if (fin) fclose(fin);
-    if (fout) {
-        fclose(fout);
-        unlink(out_path);
-    }
+    if (out_fd >= 0) close(out_fd);
+    if (tmp_created) unlink(tmp_path);
     if (cur_buf)  { pihqc_secure_zero(cur_buf, PIV_CHUNK_SIZE);  free(cur_buf); }
     if (next_buf) { pihqc_secure_zero(next_buf, PIV_CHUNK_SIZE); free(next_buf); }
     if (ct_buf)   { free(ct_buf); }
@@ -535,15 +738,20 @@ cleanup:
     pihqc_secure_zero(ss_mlkem, sizeof(ss_mlkem));
     pihqc_secure_zero(ss_pihqc, sizeof(ss_pihqc));
     pihqc_secure_zero(master64, sizeof(master64));
+    pihqc_secure_zero(nonce, sizeof(nonce));
     return rc;
 }
 
 /* -------------------------------------------------------------------------
- * Subcommand 3: decrypt -k <alice.sec> -i <in.pivault> -o <out>
+ * Subcommand 3: decrypt -k <alice.sec> -i <in.pivault> -o <out> [-f|--force]
  * ------------------------------------------------------------------------- */
-static int cmd_decrypt(const char *sec_path, const char *in_path, const char *out_path) {
+static int cmd_decrypt(const char *sec_path, const char *in_path,
+                       const char *out_path, int force) {
     int rc = 1;
-    FILE *fin = NULL, *fout = NULL;
+    FILE *fin = NULL;
+    int out_fd = -1;
+    int tmp_created = 0;
+    char tmp_path[4096];
     EVP_PKEY *x_priv = NULL, *x_eph = NULL, *m_priv = NULL;
     EVP_PKEY_CTX *x_ctx = NULL, *m_ctx = NULL;
     EVP_CIPHER_CTX *aead = NULL;
@@ -555,12 +763,21 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
     uint8_t ss_mlkem[MLKEM1024_SS_BYTES];
     uint8_t ss_pihqc[PIHQC_SS_BYTES];
     uint8_t master64[64];
+    uint8_t nonce[PIV_NONCE_BYTES];
+    memset(nonce, 0, sizeof(nonce));
 
     uint8_t *ct_buf = NULL;
     uint8_t *pt_buf = NULL;
+    uint32_t chunk_size = 0;
+
+    if (check_target_not_symlink(out_path) != 0) goto cleanup;
 
     if (read_exact_file(sec_path, sec_file, sizeof(sec_file)) != 0) goto cleanup;
+    uint16_t sec_ver   = (uint16_t)sec_file[8] | ((uint16_t)sec_file[9] << 8);
+    uint16_t sec_suite = (uint16_t)sec_file[10] | ((uint16_t)sec_file[11] << 8);
     if (memcmp(sec_file, PIV_SEC_MAGIC, 8U) != 0 ||
+        sec_ver != PIV_VERSION ||
+        sec_suite != PIV_SUITE_TRIPLE_L5 ||
         load_le32(sec_file + 12U) != PIV_SEC_BODY_BYTES) {
         fprintf(stderr, "error: invalid secret key format in '%s'\n", sec_path);
         goto cleanup;
@@ -575,19 +792,15 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
 
     compute_pk_hash(my_pk_hash, x_pk, m_pk, h_ek);
 
-    fin = fopen(in_path, "rb");
-    if (!fin) {
-        fprintf(stderr, "error: cannot open input '%s': %s\n", in_path, strerror(errno));
-        goto cleanup;
-    }
+    if (open_input_regular(in_path, &fin, NULL) != 0) goto cleanup;
     if (fread(hdr, 1, sizeof(hdr), fin) != sizeof(hdr)) {
         fprintf(stderr, "error: truncated or unreadable pi-vault header in '%s'\n", in_path);
         goto cleanup;
     }
 
-    uint16_t version    = (uint16_t)hdr[8] | ((uint16_t)hdr[9] << 8);
-    uint16_t suite_id   = (uint16_t)hdr[10] | ((uint16_t)hdr[11] << 8);
-    uint32_t chunk_size = load_le32(hdr + 12U);
+    uint16_t version  = (uint16_t)hdr[8] | ((uint16_t)hdr[9] << 8);
+    uint16_t suite_id = (uint16_t)hdr[10] | ((uint16_t)hdr[11] << 8);
+    chunk_size = load_le32(hdr + 12U);
     const uint8_t *hdr_pk_hash = hdr + 16U;
     const uint8_t *file_salt   = hdr + 48U;
     uint32_t ct_x_len = load_le32(hdr + 64U);
@@ -653,12 +866,11 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
     const uint8_t *aead_key     = master64;
     const uint8_t *nonce_prefix = master64 + 32U;
 
-    /* 5. Authenticated streaming AES-256-GCM decryption */
-    fout = fopen(out_path, "wb");
-    if (!fout) {
-        fprintf(stderr, "error: cannot create output '%s': %s\n", out_path, strerror(errno));
-        goto cleanup;
-    }
+    /* 5. Authenticated streaming AES-256-GCM decryption into atomic 0600 sibling temp file */
+    out_fd = create_sibling_temp(out_path, 0600, tmp_path, sizeof(tmp_path));
+    if (out_fd < 0) goto cleanup;
+    tmp_created = 1;
+
     ct_buf = (uint8_t *)malloc(chunk_size);
     pt_buf = (uint8_t *)malloc(chunk_size);
     aead   = EVP_CIPHER_CTX_new();
@@ -695,7 +907,7 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
             goto cleanup;
         }
 
-        uint8_t nonce[PIV_NONCE_BYTES], aad[45];
+        uint8_t aad[45];
         build_chunk_nonce_and_aad(nonce, aad, nonce_prefix, header_hash,
                                   chunk_idx, final_flag, pt_len);
 
@@ -722,8 +934,8 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
             goto cleanup;
         }
 
-        if (pt_len > 0 && fwrite(pt_buf, 1, pt_len, fout) != pt_len) {
-            fprintf(stderr, "error: write failed on '%s'\n", out_path);
+        if (pt_len > 0 && write_exact_fd(out_fd, pt_buf, pt_len) != 0) {
+            fprintf(stderr, "error: write failed on '%s'\n", tmp_path);
             goto cleanup;
         }
 
@@ -739,18 +951,28 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
             break;
         }
     }
+    pihqc_secure_zero(nonce, sizeof(nonce));
 
     if (!saw_final) {
         fprintf(stderr, "error: missing final chunk\n");
         goto cleanup;
     }
 
-    if (fclose(fout) != 0) {
-        fout = NULL;
-        fprintf(stderr, "error: close failed on '%s'\n", out_path);
+    if (fsync(out_fd) != 0) {
+        fprintf(stderr, "error: fsync failed on '%s': %s\n", tmp_path, strerror(errno));
         goto cleanup;
     }
-    fout = NULL;
+    if (close(out_fd) != 0) {
+        out_fd = -1;
+        fprintf(stderr, "error: close failed on '%s': %s\n", tmp_path, strerror(errno));
+        goto cleanup;
+    }
+    out_fd = -1;
+
+    if (commit_temp_file(tmp_path, out_path, force) != 0) {
+        goto cleanup;
+    }
+    tmp_created = 0;
 
     printf("Verified and decrypted '%s' -> '%s' (%llu plaintext bytes, %llu chunk(s) authenticated).\n",
            in_path, out_path, (unsigned long long)total_pt, (unsigned long long)chunk_idx);
@@ -758,10 +980,8 @@ static int cmd_decrypt(const char *sec_path, const char *in_path, const char *ou
 
 cleanup:
     if (fin) fclose(fin);
-    if (fout) {
-        fclose(fout);
-        unlink(out_path); /* Never leave unauthenticated plaintext on disk */
-    }
+    if (out_fd >= 0) close(out_fd);
+    if (tmp_created) unlink(tmp_path); /* Never touch pre-existing out_path on failure */
     if (ct_buf) free(ct_buf);
     if (pt_buf) { pihqc_secure_zero(pt_buf, chunk_size); free(pt_buf); }
     EVP_CIPHER_CTX_free(aead);
@@ -775,6 +995,7 @@ cleanup:
     pihqc_secure_zero(ss_mlkem, sizeof(ss_mlkem));
     pihqc_secure_zero(ss_pihqc, sizeof(ss_pihqc));
     pihqc_secure_zero(master64, sizeof(master64));
+    pihqc_secure_zero(nonce, sizeof(nonce));
     return rc;
 }
 
@@ -783,13 +1004,8 @@ cleanup:
  * ------------------------------------------------------------------------- */
 static int cmd_inspect(const char *in_path) {
     struct stat st;
-    if (stat(in_path, &st) != 0) {
-        fprintf(stderr, "error: cannot stat '%s': %s\n", in_path, strerror(errno));
-        return 1;
-    }
-    FILE *f = fopen(in_path, "rb");
-    if (!f) {
-        fprintf(stderr, "error: cannot open '%s': %s\n", in_path, strerror(errno));
+    FILE *f = NULL;
+    if (open_input_regular(in_path, &f, &st) != 0) {
         return 1;
     }
     uint8_t hdr[PIV_HDR_TOTAL_BYTES];
@@ -849,9 +1065,9 @@ static void usage(const char *prog) {
     fprintf(stderr,
         "pi-vault: Triple-Hybrid Quantum-Proof File Sealer (X25519 + ML-KEM-1024 + pi-HQC-256)\n"
         "Usage:\n"
-        "  %s keygen  -o <prefix>\n"
-        "  %s encrypt -r <recipient.pub> -i <infile> -o <outfile.pivault>\n"
-        "  %s decrypt -k <recipient.sec> -i <infile.pivault> -o <outfile>\n"
+        "  %s keygen  -o <prefix> [-f|--force]\n"
+        "  %s encrypt -r <recipient.pub> -i <infile> -o <outfile.pivault> [-f|--force]\n"
+        "  %s decrypt -k <recipient.sec> -i <infile.pivault> -o <outfile> [-f|--force]\n"
         "  %s inspect -i <infile.pivault>\n",
         prog, prog, prog, prog);
 }
@@ -863,6 +1079,7 @@ int main(int argc, char **argv) {
     }
     const char *cmd = argv[1];
     const char *opt_r = NULL, *opt_k = NULL, *opt_i = NULL, *opt_o = NULL;
+    int opt_force = 0;
 
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) {
@@ -873,6 +1090,8 @@ int main(int argc, char **argv) {
             opt_i = argv[++i];
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             opt_o = argv[++i];
+        } else if (strcmp(argv[i], "-f") == 0 || strcmp(argv[i], "--force") == 0) {
+            opt_force = 1;
         } else {
             usage(argv[0]);
             return 1;
@@ -881,13 +1100,13 @@ int main(int argc, char **argv) {
 
     if (strcmp(cmd, "keygen") == 0) {
         if (!opt_o) { usage(argv[0]); return 1; }
-        return cmd_keygen(opt_o);
+        return cmd_keygen(opt_o, opt_force);
     } else if (strcmp(cmd, "encrypt") == 0) {
         if (!opt_r || !opt_i || !opt_o) { usage(argv[0]); return 1; }
-        return cmd_encrypt(opt_r, opt_i, opt_o);
+        return cmd_encrypt(opt_r, opt_i, opt_o, opt_force);
     } else if (strcmp(cmd, "decrypt") == 0) {
         if (!opt_k || !opt_i || !opt_o) { usage(argv[0]); return 1; }
-        return cmd_decrypt(opt_k, opt_i, opt_o);
+        return cmd_decrypt(opt_k, opt_i, opt_o, opt_force);
     } else if (strcmp(cmd, "inspect") == 0) {
         if (!opt_i) { usage(argv[0]); return 1; }
         return cmd_inspect(opt_i);
