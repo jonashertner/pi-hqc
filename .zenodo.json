@@ -1,14 +1,14 @@
 {
   "title": "pi-HQC: Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulation with Machine-Checked Lean 4 Proofs and Triple-Hybrid Deployment",
   "upload_type": "software",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publication_date": "2026-12-08",
-  "description": "Unified open-source repository for pi-HQC (brave.new), combining the canonical specification (pi-HQC-128, pi-HQC-192, pi-HQC-256), a 4,071-line pure-kernel Lean 4.36.0 formalization certifying unconditional worst-case zero-weak-key DFR below 2^-129, 2^-192, and 2^-256 using only [propext, Classical.choice, Quot.sound], a zero-dependency constant-time C11 reference library (libpihqc.a), the pi-vault triple-hybrid file sealer CLI (X25519 + NIST FIPS 203 ML-KEM-1024 + pi-HQC-256 + AES-256-GCM), reproducible exact-rational Python audit scripts, Paper G (LaTeX and PDF), and open standards and nonprofit governance drafts.",
+  "description": "Unified open-source repository for pi-HQC (brave.new), combining the canonical specification (pi-HQC-128, pi-HQC-192, pi-HQC-256), a 4,071-line pure-kernel Lean 4.36.0 formalization certifying unconditional worst-case zero-weak-key DFR below 2^-129, 2^-192, and 2^-256 using only [propext, Classical.choice, Quot.sound], a zero-dependency constant-time C11 reference library (libpihqc.a, < 5.1 KiB peak stack), the pi-vault triple-hybrid file sealer CLI (X25519 + NIST FIPS 203 ML-KEM-1024 + pi-HQC-256 + AES-256-GCM), a local stdio MCP server, reproducible exact-rational Python audit scripts, Paper G (23-page LaTeX and PDF, CC0-1.0), and open standards and governance drafts.",
   "creators": [
     {
       "name": "Hertner, Jonas",
       "orcid": "0009-0009-4575-8521",
-      "affiliation": "Brave New Cryptography (brave.new)"
+      "affiliation": "Brave New Foundation (in formation) / brave.new"
     }
   ],
   "keywords": [
@@ -39,7 +39,13 @@
       "relation": "isDocumentedBy",
       "resource_type": "other",
       "scheme": "url"
+    },
+    {
+      "identifier": "https://github.com/google-deepmind/formal-papers-2026/pull/24",
+      "relation": "isSupplementedBy",
+      "resource_type": "software",
+      "scheme": "url"
     }
   ],
-  "notes": "Multi-licensed repository: code (c/, scripts/, packaging/) is dual-licensed Apache-2.0 OR MIT; Lean 4 proofs (lean/), specification, and KAT test vectors are dedicated under CC0 1.0 Universal (with Apache-2.0 also available); Paper G prose (paper/) is licensed CC-BY-4.0. Covered by an irrevocable royalty-free patent non-assertion pledge in PATENTS.md. Contact: jonashertner@pm.me."
+  "notes": "Multi-licensed repository: code (c/, mcp/, scripts/, packaging/) is dual-licensed Apache-2.0 OR MIT; Paper G (paper/), Lean 4 proofs (lean/), specification, and KAT test vectors are dedicated under CC0 1.0 Universal (with Apache-2.0 also available). Covered by an irrevocable royalty-free patent non-assertion pledge in PATENTS.md. IACR ePrint submission ID: xxxx/113953. Contact: jonashertner@pm.me."
 }
