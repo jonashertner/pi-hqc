@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta name="description" content="brave.new: Next generation encryption. Worst-case decoding proved in Lean 4. Three independent locks in one file (X25519 + ML-KEM-1024 + experimental pi-HQC-256), running strictly locally on your device.">
+  <link rel="canonical" href="https://brave.new/">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080809" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="brave.new">
+  <meta property="og:url" content="https://brave.new/">
+  <meta property="og:title" content="brave.new | Next generation encryption">
+  <meta property="og:description" content="Three independent locks in one file (X25519 + FIPS 203 ML-KEM-1024 + experimental pi-HQC-256), with Lean 4 worst-case inner-block decoding proofs. Runs strictly locally on your device.">
+  <meta property="og:image" content="https://brave.new/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="brave.new: Next generation encryption. Worst-case decoding proved in Lean 4. X25519 + ML-KEM-1024 + pi-HQC-256.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="brave.new | Next generation encryption">
+  <meta name="twitter:description" content="Three independent locks in one file (X25519 + FIPS 203 ML-KEM-1024 + experimental pi-HQC-256), with Lean 4 worst-case inner-block decoding proofs.">
+  <meta name="twitter:image" content="https://brave.new/og.png">
+  <link rel="alternate" type="text/markdown" title="LLMs Index" href="/llms.txt">
+  <link rel="alternate" type="text/markdown" title="Agent Skill" href="/SKILL.md">
+  <link rel="describedby" type="application/json" title="Machine Manifest" href="/.well-known/brave-new.json">
+  <link rel="describedby" type="application/openapi+json" title="OpenAPI 3.1.0 Specification" href="/api/openapi.json">
+  <link rel="alternate" type="application/mcp-server-card+json" title="MCP Server Card (SEP-2127)" href="/server-card">
+  <link rel="license" href="https://creativecommons.org/publicdomain/zero/1.0/">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0b0b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='20' fill='%23ffffff'%3E%CF%80%3C/text%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "brave.new",
+    "softwareVersion": "1.0.2",
+    "datePublished": "2026-12-08",
+    "dateModified": "2026-12-08",
+    "applicationCategory": "SecurityApplication",
+    "operatingSystem": "Any (Web Browser, Offline HTML, POSIX C11 CLI)",
+    "url": "https://brave.new/",
+    "image": "https://brave.new/og.png",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Jonas Hertner",
+      "url": "https://jhertner.com"
+    },
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "description": "Local triple-hybrid post-quantum file encryption (X25519 + FIPS 203 ML-KEM-1024 + experimental pi-HQC-256 + AES-256-GCM) with a 4,071-line Lean 4.36.0 machine-checked worst-case inner-block DFR proof."
+  }
+  </script>
+  <title>brave.new | Next generation encryption</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#lock-aperture">Skip to file locker</a>
+  <div id="sr-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">brave.new</a>
+
+      <div class="masthead-right">
+        <nav class="masthead-nav" aria-label="Primary navigation">
+          <button type="button" class="nav-quiet-link nav-quiet-btn" id="nav-keys-btn" data-open-keygen="true">Keys</button>
+          <a class="nav-quiet-link" href="#proof" id="nav-proof-link">Proof</a>
+          <button type="button" class="nav-quiet-link nav-quiet-btn" id="nav-arch-btn" data-tri-drawer="drawer-storage">Architecture</button>
+          <a class="nav-quiet-link" href="/plus" id="nav-plus-link">Plus</a>
+          <a class="nav-quiet-link" href="https://github.com/jonashertner/pi-hqc" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <span class="masthead-sep" aria-hidden="true"></span>
+        <span class="offline-pill" title="Local lock and unlock make zero network requests; zero third-party hosts permitted">
+          <span class="jade-dot" aria-hidden="true"></span>
+          <span>Offline</span>
+        </span>
+        <button type="button" class="cmd-trigger" id="btn-cmd-palette" aria-label="Open command palette (Command K)" aria-haspopup="dialog" aria-controls="cmd-overlay">
+          <svg class="cmd-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="7.2" cy="7.2" r="4.6"></circle>
+            <path d="M10.8 10.8 14 14"></path>
+          </svg>
+          <span class="cmd-trigger-kbd" aria-hidden="true">&#8984;K</span>
+        </button>
+        <button type="button" class="theme-toggle" id="theme-toggle" data-theme="day" aria-label="Switch between light and dark appearance">
+          <svg class="theme-glyph" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.25"></circle>
+            <path d="M7 1.5 A5.5 5.5 0 0 1 7 12.5 Z" fill="currentColor"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 class="hero-title">Next generation encryption</h1>
+          <p class="hero-aside">Worst-case decoding proved in Lean 4.</p>
+          <p class="hero-lead">
+            Three independent locks in one file <span class="suite-group">(<code class="suite-inline"><span class="nowrap-token">X25519&nbsp;+</span> <span class="nowrap-token">ML-KEM-1024&nbsp;+</span> <span class="nowrap-token">pi-HQC-256</span></code>),</span>
+            running strictly offline on your device.
+          </p>
+          <p class="feynman-note">
+            <strong>How it works.</strong> Today's post-quantum transition relies heavily on one
+            mathematical family (lattices). Our experimental code-based backup, <code class="nowrap-token">pi-HQC</code>,
+            applies one zero-byte shuffle to the ring error mask so <code class="nowrap-token">Lean 4</code> proves
+            worst-case inner-block decryption failure <span class="nowrap-token">&lt;&nbsp;2<sup>-129</sup></span> to
+            <span class="nowrap-token">&lt;&nbsp;2<sup>-256</sup></span> across all valid fixed keys under a uniform
+            random permutation (<code class="nowrap-token">SHAKE256</code> ROM). Confidentiality rests on the
+            computational hardness of <code class="nowrap-token">X25519</code>, FIPS 203 <code class="nowrap-token">ML-KEM-1024</code>,
+            and experimental <code class="nowrap-token">pi-HQC-256</code>.
+          </p>
+          <div class="hero-trust-bar">
+            <p class="hero-offline-note">
+              <span class="jade-dot" aria-hidden="true"></span>
+              <span>Nothing is uploaded by default (local RAM only). Works with Wi-Fi off.</span>
+            </p>
+            <div class="hero-trust-links">
+              <button type="button" class="hero-trust-link" data-tri-drawer="drawer-storage">
+                <span class="hero-trust-label">Storage &amp; architecture</span>
+                <span class="hero-trust-arrow" aria-hidden="true">&rarr;</span>
+              </button>
+              <button type="button" class="hero-trust-link" data-open-keygen="true">
+                <span class="hero-trust-label">Generate keypair</span>
+                <span class="hero-trust-arrow" aria-hidden="true">&rarr;</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="aperture-col">
+          <div class="bezel-tray">
+            <div class="bezel-card vault-card">
+              <div class="seg-switch" id="hero-seg-switch" data-active="lock" role="tablist" aria-label="Lock or unlock a file">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-hero-mode="lock" id="tab-lock">
+                  Lock
+                </button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-hero-mode="unlock" id="tab-unlock">
+                  Unlock
+                </button>
+              </div>
+
+              <div id="panel-lock" role="tabpanel" aria-labelledby="tab-lock">
+                <div id="lock-drop-stage">
+                  <div class="aperture" id="lock-aperture">
+                    <input type="file" id="lock-file-input" multiple aria-label="Drop one or more files to lock immediately">
+                    <div class="icon-well icon-well-lg" aria-hidden="true">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="9" width="12" height="8" rx="2"></rect>
+                        <path d="M6.75 9V6.5a3.25 3.25 0 0 1 6.5 0V9"></path>
+                      </svg>
+                    </div>
+                    <div class="aperture-title" id="lock-aperture-title">Drop files to lock</div>
+                    <div class="aperture-sub" id="lock-aperture-sub">single file, or multiple to bundle as .tar</div>
+                  </div>
+
+                  <div id="note-stage" class="note-stage hidden">
+                    <label for="note-input" class="sr-only">Private note to lock locally</label>
+                    <textarea id="note-input" class="note-textarea" rows="5" placeholder="Type a private note and press Cmd+Enter to lock..."></textarea>
+                    <div class="note-actions">
+                      <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-lock-note">
+                        <span>Lock note</span>
+                        <span class="note-shortcut" aria-hidden="true">&#8984;&#8629;</span>
+                      </button>
+                      <button type="button" class="whisper-link" id="btn-cancel-note">Drop a file instead</button>
+                    </div>
+                  </div>
+
+                  <div class="whisper-row" id="lock-whisper-row">
+                    <div class="whisper-group">
+                      <button type="button" class="whisper-link" id="btn-try-sample">Try a sample</button>
+                      <button type="button" class="whisper-link" id="btn-type-note">Type a note</button>
+                    </div>
+                    <button type="button" class="whisper-link" id="btn-toggle-recipient">Use recipient key</button>
+                  </div>
+
+                  <div id="recipient-box" class="recipient-box hidden">
+                    <div class="aperture aperture-compact" id="recipient-aperture">
+                      <input type="file" id="recipient-file-input" accept=".pub" aria-label="Select recipient .pub key">
+                      <div class="aperture-title" id="recipient-title">Drop recipient .pub key</div>
+                      <div class="aperture-sub" id="recipient-sub">Optional (14,007 B public key)</div>
+                    </div>
+                    <div class="recipient-helper-row">
+                      <span class="recipient-helper-text">
+                        Need a <code>.pub</code> / <code>.sec</code> keypair?
+                        <button type="button" class="recipient-keygen-link" id="btn-recipient-open-keygen" data-open-keygen="true">
+                          <span class="hero-trust-label">Generate one in Keys</span>
+                          <span class="hero-trust-arrow" aria-hidden="true">&rarr;</span>
+                        </button>
+                      </span>
+                      <button type="button" class="whisper-link hidden" id="btn-clear-recipient">Remove recipient key</button>
+                    </div>
+                  </div>
+                </div>
+
+                <progress class="progress-line hidden" id="lock-progress" value="0" max="100"></progress>
+                <div class="notice notice-err hidden" id="lock-error" role="alert" aria-live="assertive"></div>
+
+                <div id="lock-result" class="sealed-state hidden" role="status" aria-live="polite" aria-atomic="true">
+                  <div class="sealed-top">
+                    <div class="sealed-head">
+                      <svg class="lock-engage-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="4" y="9" width="12" height="8" rx="2"></rect>
+                        <path class="lock-shackle" d="M6.75 9V6.5a3.25 3.25 0 0 1 6.5 0V9"></path>
+                      </svg>
+                      <span id="lock-result-headline">Locked</span>
+                    </div>
+                    <span class="sealed-badge" id="lock-result-size">3 locks active</span>
+                  </div>
+                  <div class="sealed-sub" id="lock-result-meta"></div>
+
+                  <div class="lock-receipt" aria-label="Active cryptographic locks">
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>X25519</span>
+                      <span class="lock-receipt-detail">Classical ECDH &middot; 32 B</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>ML-KEM-1024</span>
+                      <span class="lock-receipt-detail">Lattice FIPS 203 &middot; 1,568 B</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>pi-HQC-256</span>
+                      <span class="lock-receipt-detail">Code-based L5 &middot; 17,975 B</span>
+                    </div>
+                    <div class="lock-receipt-row lock-receipt-row-hash">
+                      <span class="lock-receipt-name">Header SHA3-256</span>
+                      <span class="lock-hash-wrap">
+                        <span class="lock-hash-val" id="lock-header-hash"></span>
+                        <button type="button" class="copy-pill" id="btn-copy-header-id">Copy ID</button>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div id="lock-passphrase-row" class="sec-pass-row">
+                    <label for="lock-sec-passphrase" class="sec-pass-label">Optional passphrase to encrypt .sec file</label>
+                    <div class="sec-pass-input-wrap">
+                      <input type="password" id="lock-sec-passphrase" class="sec-pass-input" autocomplete="new-password" spellcheck="false" placeholder="Leave blank for raw C11-compatible .sec">
+                      <button type="button" class="copy-pill sec-pass-toggle" data-pass-toggle="lock-sec-passphrase" aria-pressed="false">Show</button>
+                    </div>
+                  </div>
+
+                  <div class="sealed-actions" id="lock-actions-grid">
+                    <button type="button" class="btn btn-solid btn-pill" id="btn-save-locked">Save locked file</button>
+                    <button type="button" class="btn btn-outline btn-pill" id="btn-save-key">Save key</button>
+                  </div>
+
+                  <p class="key-reminder" id="lock-key-reminder">
+                    Best practice: send the locked <code>.pivault</code> file anywhere (email, cloud), and send the <code>.sec</code> key on a separate encrypted channel (Signal, iMessage, or AirDrop). Better still: ask the recipient for their <code>.pub</code> key first so no secret key ever travels.
+                  </p>
+
+                  <!-- ONLINE_SHARE_HTML_START -->
+                  <div id="share-link-panel" class="share-panel hidden">
+                    <div id="share-link-setup" class="share-setup">
+                      <div id="share-pro-active" class="share-pro-head hidden">
+                        <span class="storage-pill share-pro-badge" id="share-pro-badge">
+                          <span class="jade-dot" aria-hidden="true"></span>
+                          <span id="share-pro-badge-text">brave.new+ active &middot; up to 100 MiB</span>
+                        </span>
+                        <button type="button" class="whisper-link whisper-link-compact" id="btn-share-pro-clear">Forget token</button>
+                      </div>
+
+                      <p class="share-note">
+                        Protected by this 256-bit ephemeral URL seed + AES-256-GCM (anyone with this full link can decrypt; use recipient <code>.pub</code> mode for full asymmetric post-quantum protection). Only ciphertext is uploaded; the <code>#k=</code> fragment stays local.
+                      </p>
+
+                      <div id="share-pro-controls" class="share-pro-grid hidden">
+                        <div class="share-pill-field">
+                          <span class="share-field-label" id="share-ttl-label">Expiry</span>
+                          <div class="seg-group share-pill-group" role="group" aria-labelledby="share-ttl-label">
+                            <button type="button" class="seg-pill is-active" data-share-ttl="86400">24h</button>
+                            <button type="button" class="seg-pill" data-share-ttl="604800">7d</button>
+                            <button type="button" class="seg-pill" data-share-ttl="2592000">30d</button>
+                            <button type="button" class="seg-pill" data-share-ttl="31536000">1y</button>
+                            <button type="button" class="seg-pill" data-share-ttl="315360000">10y</button>
+                          </div>
+                        </div>
+                        <div class="share-pill-field">
+                          <span class="share-field-label" id="share-reads-label">Max reads</span>
+                          <div class="seg-group share-pill-group" role="group" aria-labelledby="share-reads-label">
+                            <button type="button" class="seg-pill is-active" data-share-reads="1">1</button>
+                            <button type="button" class="seg-pill" data-share-reads="5">5</button>
+                            <button type="button" class="seg-pill" data-share-reads="25">25</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="share-controls">
+                        <label class="share-toggle" id="share-free-controls">
+                          <input type="checkbox" id="share-burn-toggle" checked>
+                          <span>Burn after 1 read (24h &middot; 5 MiB)</span>
+                        </label>
+                        <div class="share-btn-row">
+                          <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-share-upload">Generate 24h link</button>
+                          <button type="button" class="whisper-link" id="btn-share-cancel">Cancel</button>
+                        </div>
+                      </div>
+
+                      <div id="share-free-footer" class="share-free-foot">
+                        <span>Need up to 100 MiB or 10y links? <a href="/plus">brave.new+</a></span>
+                        <button type="button" class="whisper-link whisper-link-compact" id="btn-share-pro-toggle">Have a brave.new+ token?</button>
+                      </div>
+
+                      <div id="share-pro-token-box" class="share-token-box hidden">
+                        <div class="share-token-row">
+                          <label for="share-pro-token-input" class="sr-only">brave.new+ access token</label>
+                          <input type="password" id="share-pro-token-input" class="share-token-input" autocomplete="off" spellcheck="false" placeholder="Paste bn_pro_... token">
+                          <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-share-pro-verify">Verify</button>
+                        </div>
+                        <label class="share-toggle share-remember-toggle">
+                          <input type="checkbox" id="share-pro-remember" checked>
+                          <span>Remember token in this browser (localStorage)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div id="share-link-ready" class="share-ready hidden">
+                      <div class="share-url-row">
+                        <code class="share-url-val" id="share-link-url"></code>
+                        <div class="share-url-actions">
+                          <button type="button" class="copy-pill" id="btn-copy-share-link">Copy link</button>
+                          <button type="button" class="copy-pill hidden" id="btn-share-native">Share</button>
+                        </div>
+                      </div>
+                      <p class="share-guidance">
+                        Protected by this 256-bit ephemeral URL seed + AES-256-GCM (anyone with this full link can decrypt; use recipient <code>.pub</code> mode for full asymmetric post-quantum protection). Link-preview bots cannot burn single-read links; for extra separation, send the URL and <code>#k=...</code> over two different apps.
+                      </p>
+                      <div class="share-ready-foot">
+                        <span class="share-meta" id="share-link-meta"></span>
+                        <button type="button" class="whisper-link whisper-danger hidden" id="btn-burn-share-link">Burn link</button>
+                      </div>
+                    </div>
+
+                    <div class="notice hidden" id="share-link-status" role="status" aria-live="polite"></div>
+                  </div>
+                  <!-- ONLINE_SHARE_HTML_END -->
+
+                  <div class="sealed-links">
+                    <div class="whisper-group">
+                      <button type="button" class="whisper-link" id="btn-unlock-to-test">Unlock to test</button>
+                      <button type="button" class="whisper-link" id="btn-print-paper-key">Print paper key</button>
+                      <!-- ONLINE_SHARE_HTML_START --><button type="button" class="whisper-link hidden" id="btn-create-share-link">Create encrypted link</button><!-- ONLINE_SHARE_HTML_END -->
+                    </div>
+                    <button type="button" class="whisper-link" id="btn-lock-another">Lock another</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="panel-unlock" class="hidden" role="tabpanel" aria-labelledby="tab-unlock">
+                <!-- ONLINE_SHARE_HTML_START -->
+                <div id="share-receive-card" class="sealed-state hidden" role="region" aria-label="Incoming encrypted link">
+                  <div class="sealed-top">
+                    <div class="sealed-head">
+                      <span class="jade-dot" aria-hidden="true"></span>
+                      <span>Incoming encrypted link</span>
+                    </div>
+                    <span class="sealed-badge" id="share-receive-badge">Click-gated</span>
+                  </div>
+                  <div class="sealed-sub" id="share-receive-meta"></div>
+
+                  <div class="lock-receipt" aria-label="Encrypted link security checks">
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>Ciphertext</span>
+                      <span class="lock-receipt-detail">Same-origin vault &middot; Not fetched yet</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>Decryption key</span>
+                      <span class="lock-receipt-detail" id="share-receive-key-status">256-bit #k fragment &middot; Local only</span>
+                    </div>
+                  </div>
+
+                  <div class="sealed-actions sealed-actions-single">
+                    <button type="button" class="btn btn-solid btn-pill" id="btn-share-fetch-unlock">Fetch &amp; unlock locally</button>
+                  </div>
+
+                  <p class="key-reminder">
+                    Nothing is fetched until you click, preventing preview bots from burning single-read links.
+                  </p>
+
+                  <div class="sealed-links">
+                    <button type="button" class="whisper-link" id="btn-share-receive-cancel">Unlock a local file instead</button>
+                  </div>
+                </div>
+                <!-- ONLINE_SHARE_HTML_END -->
+
+                <div id="unlock-drop-stage">
+                  <div class="aperture" id="unlock-aperture">
+                    <input type="file" id="unlock-multi-input" multiple accept=".pivault,.sec,.enc" aria-label="Drop locked .pivault file and .sec or .sec.enc key to unlock">
+                    <div class="icon-well icon-well-lg" aria-hidden="true">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="9" width="12" height="8" rx="2"></rect>
+                        <path d="M6.75 9V6.5a3.25 3.25 0 0 1 6.15-1.45"></path>
+                      </svg>
+                    </div>
+                    <div class="aperture-title" id="unlock-aperture-title">Drop file and key to unlock</div>
+                    <div class="aperture-sub" id="unlock-aperture-sub">drop .pivault and .sec (or passphrase-wrapped .sec.enc) together or one at a time</div>
+                  </div>
+
+                  <input type="file" id="unlock-vault-input" class="hidden" accept=".pivault" aria-label="Choose locked .pivault file">
+                  <input type="file" id="unlock-key-input" class="hidden" accept=".sec,.enc" aria-label="Choose unlock .sec or .sec.enc key">
+
+                  <div id="unlock-passphrase-box" class="unlock-pass-box hidden">
+                    <div class="unlock-pass-head">
+                      <span class="sec-pass-label" id="unlock-pass-title">Passphrase-protected .sec key detected (PIVSENC1)</span>
+                      <button type="button" class="whisper-link whisper-link-compact" id="btn-unlock-pass-cancel">Cancel</button>
+                    </div>
+                    <div class="sec-pass-input-wrap">
+                      <label for="unlock-sec-passphrase" class="sr-only">Passphrase for encrypted .sec key</label>
+                      <input type="password" id="unlock-sec-passphrase" class="sec-pass-input" autocomplete="current-password" spellcheck="false" placeholder="Enter passphrase to unwrap .sec">
+                      <button type="button" class="copy-pill sec-pass-toggle" data-pass-toggle="unlock-sec-passphrase" aria-pressed="false">Show</button>
+                      <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-unlock-pass-submit">Unwrap</button>
+                    </div>
+                    <p class="sec-pass-hint">Unwraps locally with PBKDF2-HMAC-SHA256 (600,000 iters) + AES-256-GCM; scrubbed from RAM right after decapsulation.</p>
+                  </div>
+
+                  <div class="whisper-row" id="unlock-whisper-row">
+                    <div class="whisper-group">
+                      <button type="button" class="whisper-link" id="btn-pick-vault">Choose .pivault</button>
+                      <button type="button" class="whisper-link" id="btn-pick-key">Choose .sec key</button>
+                    </div>
+                    <div class="whisper-group">
+                      <button type="button" class="whisper-link hidden" id="btn-use-session-key">Use session key</button>
+                      <button type="button" class="whisper-link hidden" id="btn-unlock-clear">Clear</button>
+                    </div>
+                  </div>
+                </div>
+
+                <progress class="progress-line hidden" id="unlock-progress" value="0" max="100"></progress>
+                <div class="notice notice-err hidden" id="unlock-error" role="alert" aria-live="assertive"></div>
+
+                <div id="unlock-result" class="sealed-state hidden" role="status" aria-live="polite" aria-atomic="true">
+                  <div class="sealed-top">
+                    <div class="sealed-head">
+                      <svg class="lock-engage-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="4" y="9" width="12" height="8" rx="2"></rect>
+                        <path d="M6.75 9V6.5a3.25 3.25 0 0 1 6.15-1.45"></path>
+                      </svg>
+                      <span id="unlock-result-headline">Verified</span>
+                    </div>
+                    <span class="sealed-badge" id="unlock-result-size">AEAD verified</span>
+                  </div>
+                  <div class="sealed-sub" id="unlock-result-meta"></div>
+
+                  <div class="lock-receipt" aria-label="Verified cryptographic layers">
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>X25519</span>
+                      <span class="lock-receipt-detail">Classical ECDH &middot; Decapsulated</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>ML-KEM-1024</span>
+                      <span class="lock-receipt-detail">Lattice FIPS 203 &middot; Decapsulated</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>pi-HQC-256</span>
+                      <span class="lock-receipt-detail">Code-based L5 &middot; Decapsulated</span>
+                    </div>
+                    <div class="lock-receipt-row">
+                      <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>AES-256-GCM</span>
+                      <span class="lock-receipt-detail">Tag &amp; header authentic</span>
+                    </div>
+                  </div>
+
+                  <div class="sealed-actions sealed-actions-single">
+                    <button type="button" class="btn btn-solid btn-pill" id="btn-save-original">Save original file</button>
+                  </div>
+
+                  <div id="unlock-bundle-panel" class="bundle-panel hidden" aria-label="Files included in unlocked archive">
+                    <div class="bundle-head">
+                      <span class="bundle-title" id="unlock-bundle-title">Included files</span>
+                      <button type="button" class="copy-pill" id="btn-download-all-files">Download all files</button>
+                    </div>
+                    <ul class="bundle-list" id="unlock-bundle-list"></ul>
+                  </div>
+
+                  <pre class="preview-box hidden" id="unlock-preview"></pre>
+
+                  <div class="sealed-links">
+                    <button type="button" class="whisper-link" id="btn-unlock-another">Unlock another</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Core principles">
+      <div class="container">
+        <div class="triptych">
+          <div class="bezel-tray bezel-tray-sm tri-bezel">
+            <article class="bezel-card tri-card">
+              <div class="tri-top">
+                <span class="icon-well" aria-hidden="true">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 2.25 15.25 5.5 9 8.75 2.75 5.5 9 2.25Z"></path>
+                    <path d="M2.75 9 9 12.25 15.25 9"></path>
+                    <path d="M2.75 12.5 9 15.75 15.25 12.5"></path>
+                  </svg>
+                </span>
+                <div class="tri-num">01</div>
+              </div>
+              <h2>Three locks, not one.</h2>
+              <p>
+                Designed to stay confidential if two of the three key-establishment algorithms break,
+                provided the third, your keys, and your device remain uncompromised.
+              </p>
+              <div class="tri-capsule-slot">
+                <button type="button" class="tri-capsule-btn" data-tri-drawer="drawer-lab" aria-label="Inspect header and 1-bit tamper test">
+                  <span class="tri-capsule-label">Inspect header &amp; tamper test &rarr;</span>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div class="bezel-tray bezel-tray-sm tri-bezel">
+            <article class="bezel-card tri-card">
+              <div class="tri-top">
+                <span class="icon-well" aria-hidden="true">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2.75" y="2.75" width="12.5" height="12.5" rx="3"></rect>
+                    <path d="M6.25 9.25 8.15 11.15 12 7"></path>
+                  </svg>
+                </span>
+                <div class="tri-num">02</div>
+              </div>
+              <h2>Proved by machine.</h2>
+              <p>
+                Worst-case inner-block decryption failure is bounded across all valid fixed keys and checked line by line in Lean 4.
+              </p>
+              <div class="tri-capsule-slot">
+                <button type="button" class="tri-capsule-btn" data-tri-drawer="drawer-lean" aria-label="Open Lean 4 proof explorer">
+                  <span class="tri-capsule-label">Open Lean 4 proof &rarr;</span>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div class="bezel-tray bezel-tray-sm tri-bezel">
+            <article class="bezel-card tri-card">
+              <div class="tri-top">
+                <span class="icon-well" aria-hidden="true">
+                  <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3.5" width="12" height="8.5" rx="1.75"></rect>
+                    <path d="M1.75 14.5h14.5"></path>
+                    <path d="M7.25 7.75h3.5"></path>
+                  </svg>
+                </span>
+                <div class="tri-num">03</div>
+              </div>
+              <h2>Zero servers. Full transparency.</h2>
+              <p>
+                Brave New Foundation (in formation): zero patents, zero accounts, local RAM by default,
+                and one air-gapped file you can keep forever.
+              </p>
+              <div class="tri-capsule-slot">
+                <button type="button" class="tri-capsule-btn" data-tri-drawer="drawer-storage" aria-label="Inspect storage architecture and offline app">
+                  <span class="tri-capsule-label">Storage &amp; offline app &rarr;</span>
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section keys-section" id="keys" aria-labelledby="keys-heading">
+      <div class="container">
+        <h2 class="section-title" id="keys-heading">Keys</h2>
+        <p class="section-lead">
+          Generate or restore a standalone <code class="nowrap-token">X25519 + ML-KEM-1024 + pi-HQC-256</code> keypair strictly in local RAM.
+        </p>
+
+        <div class="keys-grid">
+          <div class="bezel-tray">
+            <article class="bezel-card keys-card" id="keygen-spotlight-card" aria-labelledby="keygen-card-title">
+              <div class="keygen-card-head">
+                <h3 class="heading-sm" id="keygen-card-title">Standalone Triple-Hybrid Keypair</h3>
+                <span class="storage-pill"><span class="jade-dot" aria-hidden="true"></span>X25519 + ML-KEM-1024 + pi-HQC-256</span>
+              </div>
+              <p class="text-quiet">
+                Derives a <code>14,007 B</code> public key and <code>17,271 B</code> secret key from a fresh 32-byte seed
+                (1-line paper backup, wire-compatible with the native C11 <code>pi-vault</code> CLI).
+              </p>
+
+              <div class="actions-row">
+                <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-lab-keygen">Generate keypair</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-lab-dl-pub">Save brave-new.pub</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-lab-dl-sec">Save brave-new.sec</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-lab-print-key">Print 1-page seed card</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-lab-use-pub">Use .pub in Lock</button>
+              </div>
+
+              <div id="lab-keygen-output" class="keys-output-stack hidden">
+                <div class="seed-paper-box">
+                  <div class="seed-paper-head">
+                    <span class="kv-label">1-Line Paper Recovery Seed (PIVAULT-SEED-V1)</span>
+                    <button type="button" class="copy-pill" id="btn-lab-copy-seed">Copy seed</button>
+                  </div>
+                  <code class="seed-paper-line" id="lab-seed-line"></code>
+                  <p class="sec-pass-hint">One line restores the exact 14,007 B <code>.pub</code> and 17,271 B <code>.sec</code> offline. Keep offline and private.</p>
+                </div>
+
+                <div class="sec-pass-row">
+                  <label for="keys-sec-passphrase" class="sec-pass-label">Optional passphrase to encrypt .sec file</label>
+                  <div class="sec-pass-input-wrap">
+                    <input type="password" id="keys-sec-passphrase" class="sec-pass-input" autocomplete="new-password" spellcheck="false" placeholder="Leave blank for raw C11-compatible .sec">
+                    <button type="button" class="copy-pill sec-pass-toggle" data-pass-toggle="keys-sec-passphrase" aria-pressed="false">Show</button>
+                  </div>
+                  <p class="sec-pass-hint">Blank saves raw <code>17,271 B</code> <code>.sec</code> (C11 <code>pi-vault</code> compatible). Adding a passphrase wraps with WebCrypto PBKDF2-SHA256 (600,000 iters) + AES-256-GCM (<code>PIVSENC1</code>).</p>
+                </div>
+
+                <div class="fingerprint-box">
+                  <div class="kv-label">Recipient Key Fingerprint (SHA3-256)</div>
+                  <div class="fingerprint-hex" id="lab-fingerprint"></div>
+                </div>
+                <div class="lab-grid-3">
+                  <div class="kv-box">
+                    <div class="kv-label">Layer 1: Classical</div>
+                    <div class="kv-val">X25519 &middot; <span class="nowrap-token">32 B pk</span></div>
+                  </div>
+                  <div class="kv-box">
+                    <div class="kv-label">Layer 2: Lattice</div>
+                    <div class="kv-val"><span class="nowrap-token">ML-KEM-1024</span> &middot; <span class="nowrap-token">1,568 B pk</span></div>
+                  </div>
+                  <div class="kv-box">
+                    <div class="kv-label">Layer 3: Code-Based</div>
+                    <div class="kv-val"><span class="nowrap-token">pi-HQC-256</span> &middot; <span class="nowrap-token">12,391 B ek</span></div>
+                  </div>
+                </div>
+                <div class="notice notice-ok" id="lab-kg-status" role="status" aria-live="polite"></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="bezel-tray">
+            <article class="bezel-card keys-card" id="paper-restore-card" aria-labelledby="paper-restore-title">
+              <div class="keygen-card-head">
+                <h3 class="heading-sm" id="paper-restore-title">Restore .sec Key from Paper Backup</h3>
+                <span class="storage-pill"><span class="jade-dot" aria-hidden="true"></span>Offline &middot; 1-line seed or 480-row</span>
+              </div>
+              <p class="text-quiet">
+                Paste a 1-line <code>PIVAULT-SEED-V1</code> paper seed (regenerates exact <code>.pub</code> and <code>.sec</code>),
+                or a legacy 480-row Base64 paper key / raw Base64. Every <code>[XXXX]</code> checksum and optional <code>SHA3-256</code> line is verified locally.
+              </p>
+
+              <label for="paper-restore-input" class="sr-only">1-line PIVAULT-SEED-V1 seed, legacy Paper Key rows, or raw Base64</label>
+              <textarea
+                id="paper-restore-input"
+                class="paper-restore-textarea"
+                rows="6"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="PIVAULT-SEED-V1  XXXX-XXXX-XXXX-...  [A1B2]&#10;or legacy 001  UElWU0VDMDE...  [A1B2]"
+              ></textarea>
+
+              <div class="paper-restore-bar">
+                <div class="actions-row">
+                  <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-paper-restore">Verify &amp; Restore .sec</button>
+                  <button type="button" class="whisper-link whisper-link-compact" id="btn-paper-clear">Clear</button>
+                </div>
+                <span class="paper-restore-counter" id="paper-restore-counter" aria-live="polite"></span>
+              </div>
+
+              <div class="notice hidden" id="paper-restore-status" role="status" aria-live="polite"></div>
+
+              <div id="paper-restore-result" class="keys-output-stack hidden">
+                <div class="fingerprint-box paper-fp-pair">
+                  <div>
+                    <div class="kv-label">Verified .sec SHA3-256 (17,271 B)</div>
+                    <div class="fingerprint-hex" id="paper-restore-sec-sha3"></div>
+                  </div>
+                  <div>
+                    <div class="kv-label">Recipient Key Fingerprint (SHA3-256)</div>
+                    <div class="fingerprint-hex" id="paper-restore-pk-fp"></div>
+                  </div>
+                </div>
+                <div class="actions-row">
+                  <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-paper-dl-sec">Download restored .sec</button>
+                  <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-paper-dl-pub">Download restored .pub</button>
+                  <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-paper-load-unlock">Load into Unlock</button>
+                  <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-paper-use-pub">Use .pub in Lock</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="proof">
+      <div class="container">
+        <h2 class="section-title">One shuffle. Zero weak keys.</h2>
+        <p class="section-lead">
+          Measured on raw NIST HQC-128: 392 / 400 failures on one deliberately structured adversarial key vs 0 / 400 on random keys.
+          Honest HQC KeyGen produces such keys with negligible probability, but eliminating weak keys closes the worst-case failure
+          gap in IND-CCA security proofs and protects against maliciously chosen keys.
+        </p>
+
+        <div class="bezel-tray">
+          <div class="bezel-card proof-card">
+            <div class="proof-bar">
+              <div class="inline-scores">
+                <div class="inline-score">
+                  <span class="inline-score-label">Without shuffle</span>
+                  <span class="inline-score-val">
+                    <span class="score-big score-vermilion" id="score-raw-rate">0.0%</span>
+                    <span class="score-count" id="score-raw-count">0 / 0</span>
+                  </span>
+                </div>
+                <div class="inline-score">
+                  <span class="inline-score-label">With pi-HQC</span>
+                  <span class="inline-score-val">
+                    <span class="score-big score-jade" id="score-pi-rate">0.0%</span>
+                    <span class="score-count" id="score-pi-count">0 / 0</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="proof-controls">
+                <div class="seg-group" role="group" aria-label="Comparison view">
+                  <button type="button" class="seg-pill is-active" data-sim-mode="side-by-side">Side by side</button>
+                  <button type="button" class="seg-pill" data-sim-mode="raw">Without</button>
+                  <button type="button" class="seg-pill" data-sim-mode="pihqc">With pi-HQC</button>
+                </div>
+                <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-sim-burst">Run 50</button>
+              </div>
+            </div>
+
+            <div class="spotlight-legend">
+              <span class="legend-pill">Peak block errors vs threshold</span>
+              <span class="legend-keys" aria-hidden="true">
+                <span class="legend-key"><span class="vermilion-dot"></span>Breached block</span>
+                <span class="legend-key"><span class="neutral-dot"></span>Raw held</span>
+                <span class="legend-key"><span class="jade-dot"></span>pi-HQC scattered</span>
+              </span>
+            </div>
+
+            <div class="spotlight-grid" id="spotlight-grid" data-view="side-by-side" role="region" aria-label="Live comparison of standard cyclic HQC versus pi-HQC decoding blocks">
+              <div class="spotlight-plate" id="plate-raw">
+                <div class="plate-head">
+                  <div class="plate-title-group">
+                    <span class="plate-title">Without shuffle (Standard HQC-128)</span>
+                    <span class="plate-sub">46 RM(1,7)<sup>3</sup> blocks &middot; fails if <span class="nowrap-token">&gt;&nbsp;15</span> break</span>
+                  </div>
+                  <span class="plate-status-pill" id="pill-raw">0 / 46 breached</span>
+                </div>
+
+                <div class="spotlight-well" id="well-raw">
+                  <div class="spotlight-tooltip" id="tip-raw" role="tooltip" aria-hidden="true"></div>
+                  <div class="spotlight-bars" id="bars-raw" role="group" aria-label="46 standard cyclic HQC-128 decoding blocks"></div>
+                </div>
+
+                <div class="plate-foot">
+                  <div class="gauge-track" aria-hidden="true">
+                    <div class="gauge-fill" id="gauge-raw-fill"></div>
+                    <div class="gauge-limit" id="gauge-raw-limit"></div>
+                  </div>
+                  <div class="plate-foot-meta">
+                    <span class="plate-verdict" id="verdict-raw">Waiting for trial</span>
+                    <span class="spotlight-hint">Hover or tap any block to pin</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="spotlight-plate" id="plate-pihqc">
+                <div class="plate-head">
+                  <div class="plate-title-group">
+                    <span class="plate-title">With pi-HQC shuffle</span>
+                    <span class="plate-sub">28 RM(1,7)<sup>5</sup> blocks &middot; proved DFR <span class="nowrap-token">&lt;&nbsp;2<sup>-129</sup></span></span>
+                  </div>
+                  <span class="plate-status-pill is-safe" id="pill-pihqc">0 / 28 breached</span>
+                </div>
+
+                <div class="spotlight-well" id="well-pihqc">
+                  <div class="spotlight-tooltip" id="tip-pihqc" role="tooltip" aria-hidden="true"></div>
+                  <div class="spotlight-bars bars-pi" id="bars-pihqc" role="group" aria-label="28 pi-HQC-128 decoding blocks"></div>
+                </div>
+
+                <div class="plate-foot">
+                  <div class="gauge-track" aria-hidden="true">
+                    <div class="gauge-fill is-safe-pi" id="gauge-pi-fill"></div>
+                    <div class="gauge-limit" id="gauge-pi-limit"></div>
+                  </div>
+                  <div class="plate-foot-meta">
+                    <span class="plate-verdict is-safe" id="verdict-pihqc">Waiting for trial</span>
+                    <span class="spotlight-hint">Hover or tap any block to pin</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <details class="quiet-details" id="sim-math-details">
+              <summary>Key types &amp; zero-bias math +</summary>
+              <div class="quiet-details-body">
+                <div class="key-selector-bar">
+                  <div class="seg-group" role="group" aria-label="Weak key structure">
+                    <button type="button" class="seg-pill is-active" data-sim-key="burst">Adversarial burst (392/400)</button>
+                    <button type="button" class="seg-pill" data-sim-key="stride128">Stride-128 (62/400)</button>
+                    <button type="button" class="seg-pill" data-sim-key="random">Random key (0/400)</button>
+                  </div>
+                  <div class="mode-links">
+                    <button type="button" class="whisper-link" id="btn-sim-toggle">Pause</button>
+                    <button type="button" class="whisper-link" id="btn-sim-step">Step +1</button>
+                    <button type="button" class="whisper-link" id="btn-sim-reset">Reset</button>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 class="heading-sm">Zero-Bias Lemire Shuffle vs Naive Modulo</h3>
+                  <p class="text-quiet">
+                    Naive <code>uint32 % (n - i)</code> introduces <code>~2^-4.7</code> bias and breaks
+                    <code>2^-128</code> proofs. Because our shuffle derives solely from public inputs,
+                    Lemire rejection sampling gives exact <code>0.000000</code> bias with zero secret timing leak.
+                  </p>
+                  <div class="actions-row">
+                    <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-lemire-more">Sample +10,000 draws</button>
+                  </div>
+                </div>
+
+                <div class="canvas-frame">
+                  <canvas id="lemire-canvas" role="img" aria-label="Histogram comparing naive modulo bias against exact Lemire rejection sampling"></canvas>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="reference">
+      <div class="container">
+        <h2 class="ref-title">Technical Reference</h2>
+
+        <div class="bezel-tray">
+          <div class="bezel-card ref-card">
+            <div class="index-list">
+              <details class="index-item" id="drawer-storage">
+                <summary class="index-summary">
+                  <span class="index-num" aria-hidden="true">01</span>
+                  <span class="index-heading">
+                    <span class="index-name">Storage, Architecture &amp; Threat Model</span>
+                    <span class="index-sub">Where files &amp; keys live in every mode, R2 WEUR + Durable Object burn, wire specs, open artifacts</span>
+                  </span>
+                  <span class="index-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="index-body">
+                  <div class="lab-panel">
+                    <h3 class="heading-sm">Where Your Files &amp; Keys Live</h3>
+                    <div class="storage-matrix">
+                      <div class="storage-card">
+                        <div class="storage-card-head">
+                          <h4 class="storage-card-title">Default Local Lock / Unlock</h4>
+                          <span class="storage-pill"><span class="jade-dot" aria-hidden="true"></span>Free &middot; 0 B net</span>
+                        </div>
+                        <ul class="storage-facts">
+                          <li><strong>Plaintext &amp; keys:</strong> Browser RAM only (not disk streaming; use the native C11 <code>pi-vault</code> CLI for multi-hundred-MB or multi-GB files). Never written to any server or cloud; cleared when the tab closes.</li>
+                          <li><strong>Network activity:</strong> <code>0 bytes</code> transmitted (works identically with Wi-Fi off).</li>
+                          <li><strong>Format:</strong> <code>.pivault</code> + raw <code>.sec</code> (or optional passphrase-wrapped <code>PIVSENC1</code> <code>.sec.enc</code>) saved strictly to your local disk.</li>
+                        </ul>
+                      </div>
+
+                      <div class="storage-card">
+                        <div class="storage-card-head">
+                          <h4 class="storage-card-title">Optional Encrypted Links</h4>
+                          <span class="storage-pill">Opt-in &middot; /s/...#k=</span>
+                        </div>
+                        <ul class="storage-facts">
+                          <li><strong>Ciphertext storage:</strong> Cloudflare R2 (<code>WEUR</code>, Western Europe) under a random 128-bit ID (<code>free/</code> or <code>pro/</code>). Zero plaintext, zero filenames, zero file-decryption keys ever touch R2.</li>
+                          <li><strong>Decryption key:</strong> Protected by a 256-bit ephemeral <code>#k=</code> URL seed + AES-256-GCM (anyone with the full link can decrypt; RFC 3986 forbids browsers from sending <code>#</code> fragments to servers; use recipient <code>.pub</code> mode for full asymmetric post-quantum protection).</li>
+                          <li><strong>Burn, expiry &amp; abuse protection:</strong> Single-threaded SQLite Durable Object (<code>VaultBlobDO</code>) linearizes reads (concurrent <code>GET</code>s return <code>[200, 410]</code>), purges R2 immediately after final read, schedules expiry <code>alarm()</code> purges, enforces a 2-day R2 lifecycle rule on <code>free/</code>, and rate-limits anonymous uploads (10/hr per hashed IP).</li>
+                        </ul>
+                      </div>
+
+                      <div class="storage-card">
+                        <div class="storage-card-head">
+                          <h4 class="storage-card-title">Air-Gapped Offline App</h4>
+                          <span class="storage-pill"><span class="jade-dot" aria-hidden="true"></span>Single HTML &middot; file://</span>
+                        </div>
+                        <ul class="storage-facts">
+                          <li><strong>Self-contained build:</strong> Single <code id="offline-size-badge">~399 KiB</code> HTML file (<code>brave-new-offline.html</code>) running directly from <code>file://</code>.</li>
+                          <li><strong>Browser enforcement:</strong> Strict CSP with <code>connect-src 'none'</code> in the offline edition; zero third-party hosts permitted.</li>
+                          <li><strong>Source audit:</strong> Zero network API calls (no <code>fetch</code>, XHR, or sockets), and <code>0</code> external scripts, fonts, or images anywhere in its source.</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <h3 class="heading-sm">Cryptographic &amp; Verification Spec</h3>
+                    <div class="storage-spec-grid">
+                      <div class="kv-box">
+                        <div class="kv-label">Triple-Hybrid KEM</div>
+                        <div class="kv-prose">
+                          Standardized <code class="nowrap-token">X25519</code> (RFC 7748, <code class="nowrap-token">32 B</code>) + <code class="nowrap-token">ML-KEM-1024</code> (NIST FIPS 203 with &sect;7.2/&sect;7.3 key checks, <code class="nowrap-token">1,568 B</code>) + experimental research construction <code class="nowrap-token">pi-HQC-256</code> (distinct from NIST-selected standard HQC; worst-case inner-block DFR <code class="nowrap-token">&lt; 2^-256.58</code>, <code class="nowrap-token">12,391 B</code> pk / <code class="nowrap-token">17,975 B</code> ct).
+                        </div>
+                      </div>
+                      <div class="kv-box">
+                        <div class="kv-label">Combiner &amp; Streaming AEAD</div>
+                        <div class="kv-prose">
+                          Domain-separated <code class="nowrap-token">SHA3-512</code> binding all 3 shared secrets, all 3 ciphertexts, <code class="nowrap-token">SHA3-256(pk)</code>, and per-file salt &rarr; <code class="nowrap-token">AES-256-GCM</code> in <code class="nowrap-token">64 KiB</code> chunks with <code class="nowrap-token">45 B</code> per-chunk AAD (<code>SHA3-256(header) || chunk_idx || final_flag || pt_len</code>).
+                        </div>
+                      </div>
+                      <div class="kv-box">
+                        <div class="kv-label">Machine-Checked Proofs &amp; Implementations</div>
+                        <div class="kv-prose">
+                          <code>4,071</code> LOC Lean 4.36.0 (<code>11</code> modules, <code>[propext, Classical.choice, Quot.sound]</code>, <code>0</code> sorry/axiom/native_decide); C11 <code>libpihqc.a</code> (<code>4,312</code> LOC, <code>&lt; 5.1 KiB</code> peak stack, <code>1,031 MiB/s</code> CLI; automated <code>dudect</code>/<code>ctgrind</code> not yet in CI). Browser JS uses WebCrypto <code>crypto.subtle</code> AES-256-GCM and a branchless typed-array X25519 ladder, while <code>pi-HQC</code> in JS is non-constant-time.
+                        </div>
+                      </div>
+                      <div class="kv-box">
+                        <div class="kv-label">Open Artifacts &amp; Pending Submissions</div>
+                        <div class="kv-prose">
+                          <ul class="audit-link-list">
+                            <li>Source &amp; Release <code>v1.0.1</code> (site <code>v1.0.2</code>): <a href="https://github.com/jonashertner/pi-hqc" target="_blank" rel="noopener noreferrer">github.com/jonashertner/pi-hqc</a> (<a href="https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer">v1.0.1</a>)</li>
+                            <li>Zenodo Archive (<code>v1.0.1</code>): <a href="https://doi.org/10.5281/zenodo.24980747" target="_blank" rel="noopener noreferrer">10.5281/zenodo.24980747</a> (Concept DOI <a href="https://doi.org/10.5281/zenodo.24980746" target="_blank" rel="noopener noreferrer">10.5281/zenodo.24980746</a>)</li>
+                            <li>Google DeepMind <code>formal-papers-2026</code>: <a href="https://github.com/google-deepmind/formal-papers-2026/pull/24" target="_blank" rel="noopener noreferrer">PR #24</a> (open, pending review)</li>
+                            <li>Paper G (23 pp., <code>CC0-1.0</code>, IACR ePrint <code>xxxx/113953</code>, submitted, awaiting ePrint ID assignment): <a href="https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer">Release v1.0.1</a></li>
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="honesty-box">
+                      <h3 class="honesty-title">How to Share Files &amp; Keys Safely</h3>
+                      <ul class="honesty-list">
+                        <li>
+                          <strong>Public-key mode (<code>.pub</code>, gold standard):</strong> Ask the recipient to generate
+                          a keypair in Keys and send you their <code>.pub</code> file (<code>14,007 B</code>). Lock using
+                          &ldquo;Use recipient key&rdquo; so no secret key ever crosses a network.
+                        </li>
+                        <li>
+                          <strong>Two-channel file + key rule:</strong> When using an automatic key, send the locked
+                          <code>.pivault</code> file anywhere (email, cloud, chat), and send the <code>.sec</code> key (or passphrase-wrapped <code>.sec.enc</code>) over a
+                          separate encrypted channel (Signal, iMessage, or AirDrop).
+                        </li>
+                        <li>
+                          <strong>Encrypted links (<code>/s/...#k=...</code>):</strong> Protected by a 256-bit ephemeral URL seed + AES-256-GCM (anyone with the full link can decrypt; use recipient <code>.pub</code> mode for full asymmetric post-quantum protection). Share via an end-to-end encrypted messenger, or split the URL and <code>#k=...</code> across two apps.
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div class="honesty-box">
+                      <h3 class="honesty-title">Explicit Threat-Model &amp; Custody Boundaries</h3>
+                      <ul class="honesty-list">
+                        <li>
+                          <strong>Designed to protect:</strong> Confidentiality if two of the three key-establishment algorithms break (provided the third, your keys, and your device remain uncompromised), server or R2 compromise, transit interception, ciphertext or header tampering, concurrent burn-link races, and chat link-preview bot burns.
+                        </li>
+                        <li>
+                          <strong>Header metadata, no sender signature &amp; RAM limits:</strong> Reusing a recipient <code>.pub</code> leaves a stable 32-byte recipient fingerprint (<code>SHA3-256(pk)</code>) in the cleartext <code>.pivault</code> header. AEAD verifies confidentiality and 1-bit tamper resistance, NOT sender identity (there is no sender signature). Browser encryption holds files in local RAM rather than streaming to disk; use the native C11 <code>pi-vault</code> CLI for multi-hundred-MB or multi-GB files.
+                        </li>
+                        <li>
+                          <strong>Timing &amp; endpoint boundaries:</strong> Browser JS runtimes do not provide hardware constant-time guarantees (<code>pi-HQC</code> in JS is non-constant-time; use native C11 <code>pi-vault</code> with OpenSSL for constant-time design, noting <code>dudect</code>/<code>ctgrind</code> are not yet in CI). Not protected against compromised local OS/extensions reading RAM, URL history capturing <code>#k=</code> prior to <code>replaceState</code>, or lost <code>.sec</code> / <code>bn_pro_...</code> credentials.
+                        </li>
+                        <li>
+                          <strong>Billing token &amp; metadata honesty (<code>/plus</code>):</strong> Only the <code>SHA-256</code> hash of your subscription token goes to Stripe; your browser sends the bearer token over TLS to <code>brave.new</code> to authorize uploads and billing (separate from file-decryption keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes your IP on upload.
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="index-item" id="drawer-lab">
+                <summary class="index-summary">
+                  <span class="index-num" aria-hidden="true">02</span>
+                  <span class="index-heading">
+                    <span class="index-name">.pivault Header Inspector &amp; 1-Bit Tamper Test</span>
+                    <span class="index-sub">Inspect 19,655 B headers, flip 1 bit to verify AEAD rejection, native C11 CLI interop</span>
+                  </span>
+                  <span class="index-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="index-body">
+                  <div class="lab-panel">
+                    <div>
+                      <h3 class="heading-sm">Inspect .pivault Header &amp; Verify 1-Bit Tamper Rejection</h3>
+                      <p class="text-quiet">
+                        Drop any <code>.pivault</code> file to inspect its triple-hybrid header locally, and optionally
+                        supply its <code>.sec</code> key to flip 1 bit inside the <code>pi-HQC-256</code> ciphertext and
+                        confirm immediate AEAD rejection.
+                      </p>
+
+                      <div class="lab-grid-2 actions-row">
+                        <div class="aperture aperture-compact" id="lab-inspect-drop">
+                          <input type="file" id="lab-inspect-input" accept=".pivault" aria-label="Drop .pivault file to inspect">
+                          <div class="aperture-title" id="lab-inspect-title">Drop .pivault file</div>
+                          <div class="aperture-sub" id="lab-inspect-sub">Parses 19,655 B header locally</div>
+                        </div>
+                        <div class="aperture aperture-compact" id="lab-sec-drop">
+                          <input type="file" id="lab-sec-input" accept=".sec" aria-label="Drop .sec key for tamper test">
+                          <div class="aperture-title" id="lab-sec-title">Optional: drop .sec key</div>
+                          <div class="aperture-sub" id="lab-sec-sub">Enables live 1-bit tamper test</div>
+                        </div>
+                      </div>
+
+                      <div class="actions-row">
+                        <button type="button" class="btn btn-outline btn-sm btn-pill hidden" id="btn-lab-load-session">Load file &amp; key from above</button>
+                        <button type="button" class="btn btn-danger btn-sm btn-pill hidden" id="btn-lab-tamper">Flip 1 bit &amp; test rejection</button>
+                      </div>
+
+                      <div id="lab-manifest" class="hidden">
+                        <div class="manifest-grid" id="lab-manifest-grid"></div>
+                      </div>
+                      <div class="notice hidden" id="lab-tamper-status" role="status" aria-live="polite"></div>
+
+                      <div class="code-wrap">
+                        <div class="code-head">
+                          <span class="code-head-label">Native C11 CLI interoperability</span>
+                          <button type="button" class="copy-pill" id="btn-copy-cli">Copy CLI</button>
+                        </div>
+                        <pre class="code-block" id="cli-interop-code"># Native C11 CLI interoperability (exact wire compatibility):
+./pi-vault encrypt -r brave-new.pub -i report.pdf -o report.pdf.pivault
+./pi-vault inspect -i report.pdf.pivault
+./pi-vault decrypt -k brave-new.sec -i report.pdf.pivault -o restored.pdf</pre>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="index-item" id="drawer-lean">
+                <summary class="index-summary">
+                  <span class="index-num" aria-hidden="true">03</span>
+                  <span class="index-heading">
+                    <span class="index-name">Lean 4 Proof</span>
+                    <span class="index-sub">4,071 lines, 0 custom axioms, 5-pillar theorem explorer</span>
+                  </span>
+                  <span class="index-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="index-body">
+                  <div class="lab-panel">
+                    <div class="lean-pillars-nav" role="tablist" aria-label="Five Lean 4 proof pillars">
+                      <button type="button" class="lean-pillar-btn is-active" data-pillar="0">
+                        <div class="lp-num">01</div>
+                        <div class="lp-name">TriangleWeight</div>
+                        <div class="lp-meta">212 lines</div>
+                      </button>
+                      <button type="button" class="lean-pillar-btn" data-pillar="1">
+                        <div class="lp-num">02</div>
+                        <div class="lp-name">UniformPermLaw</div>
+                        <div class="lp-meta">460 lines</div>
+                      </button>
+                      <button type="button" class="lean-pillar-btn" data-pillar="2">
+                        <div class="lp-num">03</div>
+                        <div class="lp-name">LymChebyshevNA</div>
+                        <div class="lp-meta">654 lines</div>
+                      </button>
+                      <button type="button" class="lean-pillar-btn" data-pillar="3">
+                        <div class="lp-num">04</div>
+                        <div class="lp-name">LinearCodeMonotone</div>
+                        <div class="lp-meta">925 lines</div>
+                      </button>
+                      <button type="button" class="lean-pillar-btn" data-pillar="4">
+                        <div class="lp-num">05</div>
+                        <div class="lp-name">Cert + Pratt</div>
+                        <div class="lp-meta">1,820 lines</div>
+                      </button>
+                    </div>
+
+                    <div class="lean-detail-box">
+                      <div class="lean-detail-head">
+                        <div class="lean-detail-title" id="pillar-title"></div>
+                        <div class="lean-detail-meta">
+                          <span class="file-tag" id="pillar-file"></span>
+                          <button type="button" class="copy-pill" id="btn-copy-pillar">Copy theorem</button>
+                        </div>
+                      </div>
+                      <p class="text-quiet" id="pillar-desc"></p>
+                      <pre class="code-block" id="pillar-code"></pre>
+                    </div>
+
+                    <div class="lean-scope-grid" aria-label="Exact Lean 4 proof scope boundary">
+                      <div class="lean-scope-card">
+                        <h3 class="lean-scope-title">What Lean 4 proves</h3>
+                        <ul class="lean-scope-list">
+                          <li><strong>Worst-case inner-block DFR:</strong> Exact finite-set bounds <code>&lt; 2^-129</code>, <code>&lt; 2^-192</code>, <code>&lt; 2^-256</code> across all valid fixed keys and noise triples over uniform <code>Equiv.Perm (Fin n)</code>.</li>
+                          <li><strong>Combinatorial &amp; algebraic chain:</strong> Cyclic ring cancellation, <code>W_det = 2*w*w_r + w_e</code>, <code>RM(1,7)^5</code> ML monotonicity, odd-<code>m</code> Parseval elimination, multi-block NUOD (<code>C = 1</code>), and Pratt/Lucas primality + <code>GF(2)</code> irreducibility.</li>
+                          <li><strong>Pure kernel axioms:</strong> Strictly <code>[propext, Classical.choice, Quot.sound]</code> across <code>4,071</code> LOC with <code>0</code> <code>sorry</code>, <code>0</code> custom <code>axiom</code>, and <code>0</code> <code>native_decide</code>.</li>
+                        </ul>
+                      </div>
+                      <div class="lean-scope-card">
+                        <h3 class="lean-scope-title">What remains outside Lean 4</h3>
+                        <ul class="lean-scope-list">
+                          <li><strong>ROM bridge:</strong> Modeling <code>SHAKE256</code> + Lemire Fisher-Yates as an ideal uniform permutation in <code>Equiv.Perm (Fin n)</code>.</li>
+                          <li><strong>Outer decoder:</strong> Shortened Reed-Solomon <code>RS[n_1, k_rs]</code> Berlekamp-Massey/Chien/Forney decoding over <code>GF(256)</code>.</li>
+                          <li><strong>Code &amp; hardness:</strong> C11 / JavaScript code equivalence, computational hardness (<code>2/3-QCSD-Parity</code>, <code>X25519</code>, <code>ML-KEM-1024</code>), QROM FO reductions, and compiled binary timing/side channels (<code>dudect</code>/<code>ctgrind</code> not yet in CI).</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div class="axiom-strip">
+                      <span>
+                        <strong>#print axioms</strong> piHqc128_certified, piHqc192_certified, piHqc256_certified &rarr;
+                        <strong>[propext, Classical.choice, Quot.sound]</strong>
+                      </span>
+                      <span class="axiom-repro">
+                        <span>Reproduce: <code>lake build</code> (Lean 4.36.0 &middot; 0 sorry &middot; 0 native_decide)</span>
+                        <button type="button" class="copy-pill" id="btn-copy-lake">Copy command</button>
+                      </span>
+                    </div>
+
+                    <p class="verify-links-strip">
+                      <span class="meta-strip-label">Open artifacts &amp; pending submissions:</span>
+                      <a href="https://github.com/jonashertner/pi-hqc/tree/main/lean" target="_blank" rel="noopener noreferrer">lean/ on GitHub</a>
+                      <a href="https://doi.org/10.5281/zenodo.24980747" target="_blank" rel="noopener noreferrer">Zenodo DOI 10.5281/zenodo.24980747</a>
+                      <a href="https://github.com/google-deepmind/formal-papers-2026/pull/24" target="_blank" rel="noopener noreferrer">DeepMind PR #24 (open, pending review)</a>
+                      <a href="https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer">Release v1.0.1 &amp; Paper G (CC0-1.0, IACR ePrint xxxx/113953, submitted, awaiting ID)</a>
+                    </p>
+                  </div>
+                </div>
+              </details>
+
+              <details class="index-item" id="drawer-benchmarks">
+                <summary class="index-summary">
+                  <span class="index-num" aria-hidden="true">04</span>
+                  <span class="index-heading">
+                    <span class="index-name">Benchmarks &amp; Security</span>
+                    <span class="index-sub">Apple M5 Pro 68 us / 1,031 MiB/s, 16-metric ISD audit, size table</span>
+                  </span>
+                  <span class="index-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="index-body">
+                  <div class="lab-panel">
+                    <div class="sub-tabs-wrap">
+                      <div class="seg-group" role="tablist" aria-label="Benchmark and security tables">
+                        <button type="button" class="seg-pill is-active" data-bench-tab="isd">16-Metric ISD vs NIST HQC</button>
+                        <button type="button" class="seg-pill" data-bench-tab="speed">Apple M5 Pro C11 &amp; JS Speeds</button>
+                        <button type="button" class="seg-pill" data-bench-tab="sizes">Size vs McEliece &amp; ML-KEM</button>
+                      </div>
+                    </div>
+
+                    <div id="bench-panel-isd" class="table-wrap">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>ISD Attack Metric (log2 ops)</th>
+                            <th class="num">HQC-128</th>
+                            <th class="num">pi-128</th>
+                            <th class="num">Margin</th>
+                            <th class="num">HQC-192</th>
+                            <th class="num">pi-192</th>
+                            <th class="num">Margin</th>
+                            <th class="num">HQC-256</th>
+                            <th class="num">pi-256</th>
+                            <th class="num">Margin</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>KR Prange (2-blk 2w, no DOOM)</td>
+                            <td class="num">132.35</td><td class="num">134.24</td><td class="num"><span class="tag-jade">+1.89</span></td>
+                            <td class="num">200.40</td><td class="num">202.25</td><td class="num"><span class="tag-jade">+1.85</span></td>
+                            <td class="num">262.43</td><td class="num">264.25</td><td class="num"><span class="tag-jade">+1.82</span></td>
+                          </tr>
+                          <tr>
+                            <td>KR Dumer-DOOM (Sendrier)</td>
+                            <td class="num">125.46</td><td class="num">127.27</td><td class="num"><span class="tag-jade">+1.81</span></td>
+                            <td class="num">192.88</td><td class="num">194.66</td><td class="num"><span class="tag-jade">+1.78</span></td>
+                            <td class="num">254.49</td><td class="num">256.27</td><td class="num"><span class="tag-jade">+1.78</span></td>
+                          </tr>
+                          <tr>
+                            <td>KR BJMM-d2-DOOM (flat RAM)</td>
+                            <td class="num">125.16</td><td class="num">127.66</td><td class="num"><span class="tag-jade">+2.50</span></td>
+                            <td class="num">191.96</td><td class="num">195.00</td><td class="num"><span class="tag-jade">+3.04</span></td>
+                            <td class="num">253.15</td><td class="num">256.58</td><td class="num"><span class="tag-jade">+3.43</span></td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>KR BJMM-d2-DOOM (bit-ops vs AES)</strong></td>
+                            <td class="num">140.27</td><td class="num"><strong>143.38</strong></td><td class="num"><span class="tag-jade">+3.11</span></td>
+                            <td class="num">208.09</td><td class="num"><strong>211.85</strong></td><td class="num"><span class="tag-jade">+3.76</span></td>
+                            <td class="num">269.97</td><td class="num"><strong>274.17</strong></td><td class="num"><span class="tag-jade">+4.20</span></td>
+                          </tr>
+                          <tr>
+                            <td>KR BJMM-d3-DOOM (flat RAM)</td>
+                            <td class="num">125.01</td><td class="num">127.66</td><td class="num"><span class="tag-jade">+2.65</span></td>
+                            <td class="num">191.90</td><td class="num">195.00</td><td class="num"><span class="tag-jade">+3.10</span></td>
+                            <td class="num">252.90</td><td class="num">256.35</td><td class="num"><span class="tag-jade">+3.45</span></td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>KR BJMM-d3-DOOM (bit-ops)</strong></td>
+                            <td class="num">140.12</td><td class="num"><strong>143.38</strong></td><td class="num"><span class="tag-jade">+3.26</span></td>
+                            <td class="num">208.03</td><td class="num"><strong>211.85</strong></td><td class="num"><span class="tag-jade">+3.82</span></td>
+                            <td class="num">269.72</td><td class="num"><strong>273.94</strong></td><td class="num"><span class="tag-jade">+4.22</span></td>
+                          </tr>
+                          <tr>
+                            <td>KR Quantum Prange-DOOM</td>
+                            <td class="num">62.65</td><td class="num">63.44</td><td class="num"><span class="tag-jade">+0.79</span></td>
+                            <td class="num">96.42</td><td class="num">97.16</td><td class="num"><span class="tag-jade">+0.74</span></td>
+                            <td class="num">127.26</td><td class="num">127.98</td><td class="num"><span class="tag-jade">+0.72</span></td>
+                          </tr>
+                          <tr>
+                            <td>KR Quantum Dumer-DOOM</td>
+                            <td class="num">66.26</td><td class="num">67.46</td><td class="num"><span class="tag-jade">+1.20</span></td>
+                            <td class="num">100.18</td><td class="num">101.43</td><td class="num"><span class="tag-jade">+1.25</span></td>
+                            <td class="num">131.13</td><td class="num">132.41</td><td class="num"><span class="tag-jade">+1.28</span></td>
+                          </tr>
+                          <tr>
+                            <td>3-blk Non-Unif Prange (full n)</td>
+                            <td class="num">133.14</td><td class="num">135.16</td><td class="num"><span class="tag-jade">+2.02</span></td>
+                            <td class="num">201.77</td><td class="num">203.20</td><td class="num"><span class="tag-jade">+1.43</span></td>
+                            <td class="num">263.33</td><td class="num">265.24</td><td class="num"><span class="tag-jade">+1.91</span></td>
+                          </tr>
+                          <tr>
+                            <td>3-blk Non-Unif BJMM (bit-ops)</td>
+                            <td class="num">149.52</td><td class="num">155.95</td><td class="num"><span class="tag-jade">+6.43</span></td>
+                            <td class="num">218.51</td><td class="num">224.92</td><td class="num"><span class="tag-jade">+6.41</span></td>
+                            <td class="num">280.31</td><td class="num">287.62</td><td class="num"><span class="tag-jade">+7.31</span></td>
+                          </tr>
+                          <tr>
+                            <td>3-blk Non-Unif BJMM (hyp. DOOM)</td>
+                            <td class="num">126.77</td><td class="num">133.19</td><td class="num"><span class="tag-jade">+6.42</span></td>
+                            <td class="num">194.61</td><td class="num">200.48</td><td class="num"><span class="tag-jade">+5.87</span></td>
+                            <td class="num">255.51</td><td class="num">262.08</td><td class="num"><span class="tag-jade">+6.57</span></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <p class="table-footnote">
+                        Note: Quantum Dumer-DOOM (67.46) exceeds Quantum Prange-DOOM (63.44) because Grover search over larger internal matching lists adds QRAM/list-merge overhead beyond plain Grover-Prange; 2-block <code>u</code>-only ciphertext recovery (<code>w_r = w</code>) matches key recovery (127.66 / 195.00 / 256.58 flat RAM) and strictly exceeds NIST HQC key recovery.
+                      </p>
+                    </div>
+
+                    <div id="bench-panel-speed" class="table-wrap hidden">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Implementation &amp; Suite</th>
+                            <th class="num">KeyGen</th>
+                            <th class="num">Encaps / Seal</th>
+                            <th class="num">Decaps / Unseal</th>
+                            <th class="num">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr class="row-highlight">
+                            <td><strong>C11 ARM64 PMULL &middot; pi-HQC-128</strong> (M5 Pro)</td>
+                            <td class="num"><strong>68.0 us</strong></td>
+                            <td class="num"><strong>241.0 us</strong></td>
+                            <td class="num"><strong>346.0 us</strong></td>
+                            <td class="num">pi-gen: 95 us</td>
+                          </tr>
+                          <tr>
+                            <td>C11 ARM64 PMULL &middot; pi-HQC-192 (M5 Pro)</td>
+                            <td class="num">141.0 us</td>
+                            <td class="num">480.5 us</td>
+                            <td class="num">684.0 us</td>
+                            <td class="num">pi-gen: 170 us</td>
+                          </tr>
+                          <tr>
+                            <td>C11 ARM64 PMULL &middot; pi-HQC-256 (M5 Pro)</td>
+                            <td class="num">270.0 us</td>
+                            <td class="num">841.0 us</td>
+                            <td class="num">1,214.0 us</td>
+                            <td class="num">pi-gen: 257 us</td>
+                          </tr>
+                          <tr>
+                            <td>Pure ES2022 JS &middot; pi-HQC-128 (this page)</td>
+                            <td class="num">0.10 ms</td>
+                            <td class="num">1.15 ms</td>
+                            <td class="num">1.38 ms</td>
+                            <td class="num">Zero deps</td>
+                          </tr>
+                          <tr>
+                            <td>Pure ES2022 JS &middot; pi-HQC-256 (this page)</td>
+                            <td class="num">0.43 ms</td>
+                            <td class="num">3.44 ms</td>
+                            <td class="num">4.31 ms</td>
+                            <td class="num">Zero deps</td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>C11 pi-vault CLI (10 MiB Seal)</strong></td>
+                            <td class="num">14,007 B pub</td>
+                            <td class="num"><strong>9.70 ms (1,031 MiB/s)</strong></td>
+                            <td class="num"><strong>9.54 ms (1,049 MiB/s)</strong></td>
+                            <td class="num">Triple-hybrid L5</td>
+                          </tr>
+                          <tr>
+                            <td>ES2022 JS pi-vault (1 MiB Seal)</td>
+                            <td class="num">1.34 ms</td>
+                            <td class="num">6.15 ms (162.6 MiB/s)</td>
+                            <td class="num">6.51 ms (153.7 MiB/s)</td>
+                            <td class="num">C11 bit-exact</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <p class="table-footnote">
+                        Standalone C11 <code>libpihqc.a</code> (constant-time source design; automated <code>dudect</code>/<code>ctgrind</code> not yet in CI): <code>4,312</code> LOC, zero external dependencies, <code>&lt; 5.1 KiB</code> peak stack (verified on 128 KiB pthreads), compiled with <code>-std=c11 -Wall -Wextra -Werror -O3</code>.
+                      </p>
+                    </div>
+
+                    <div id="bench-panel-sizes" class="table-wrap hidden">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Post-Quantum KEM</th>
+                            <th class="num">Lvl</th>
+                            <th class="num">Public Key</th>
+                            <th class="num">Ciphertext</th>
+                            <th class="num">Total</th>
+                            <th>DFR Proof Status (Dec 2026)</th>
+                            <th>Weak Keys</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>ML-KEM-512 (FIPS 203)</td>
+                            <td class="num">L1</td>
+                            <td class="num">800 B</td>
+                            <td class="num">768 B</td>
+                            <td class="num">1,568 B</td>
+                            <td>Average-case (~2^-139)</td>
+                            <td>Negligible</td>
+                          </tr>
+                          <tr>
+                            <td>Classic McEliece 348864</td>
+                            <td class="num">L1</td>
+                            <td class="num">261,120 B</td>
+                            <td class="num">96 B</td>
+                            <td class="num">261,216 B</td>
+                            <td>Exact 0 (Goppa)</td>
+                            <td>None</td>
+                          </tr>
+                          <tr>
+                            <td>Official NIST HQC-128</td>
+                            <td class="num">L1</td>
+                            <td class="num">2,241 B</td>
+                            <td class="num">4,433 B</td>
+                            <td class="num">6,674 B</td>
+                            <td>Average-case only</td>
+                            <td><span class="tag-vermilion">392/400 adversarial</span></td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>pi-HQC-128 (Canonical)</strong></td>
+                            <td class="num"><strong>L1</strong></td>
+                            <td class="num"><strong>3,401 B</strong></td>
+                            <td class="num"><strong>5,625 B</strong></td>
+                            <td class="num"><strong>9,026 B</strong></td>
+                            <td><strong>Lean 4 Worst-Case (&lt; 2^-129.4)</strong></td>
+                            <td><span class="tag-jade">ZERO</span></td>
+                          </tr>
+                          <tr>
+                            <td>Classic McEliece 460896</td>
+                            <td class="num">L3</td>
+                            <td class="num">524,160 B</td>
+                            <td class="num">156 B</td>
+                            <td class="num">524,316 B</td>
+                            <td>Exact 0 (Goppa)</td>
+                            <td>None</td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>pi-HQC-192 (Canonical)</strong></td>
+                            <td class="num"><strong>L3</strong></td>
+                            <td class="num"><strong>7,418 B</strong></td>
+                            <td class="num"><strong>11,242 B</strong></td>
+                            <td class="num"><strong>18,660 B</strong></td>
+                            <td><strong>Lean 4 Worst-Case (&lt; 2^-192.7)</strong></td>
+                            <td><span class="tag-jade">ZERO</span></td>
+                          </tr>
+                          <tr>
+                            <td>Classic McEliece 8192128</td>
+                            <td class="num">L5</td>
+                            <td class="num">1,357,824 B</td>
+                            <td class="num">240 B</td>
+                            <td class="num">1,358,064 B</td>
+                            <td>Exact 0 (Goppa)</td>
+                            <td>None</td>
+                          </tr>
+                          <tr class="row-highlight">
+                            <td><strong>pi-HQC-256 (Canonical)</strong></td>
+                            <td class="num"><strong>L5</strong></td>
+                            <td class="num"><strong>12,391 B</strong></td>
+                            <td class="num"><strong>17,975 B</strong></td>
+                            <td class="num"><strong>30,366 B</strong></td>
+                            <td><strong>Lean 4 Worst-Case (&lt; 2^-256.5)</strong></td>
+                            <td><span class="tag-jade">ZERO</span></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="index-item" id="drawer-mission">
+                <summary class="index-summary">
+                  <span class="index-num" aria-hidden="true">05</span>
+                  <span class="index-heading">
+                    <span class="index-name">Honesty, Plans &amp; Offline App</span>
+                    <span class="index-sub">Scope boundaries, consumer &amp; commercial tiers, zero-patent licenses, <span class="nowrap-token">brave-new-offline.html</span></span>
+                  </span>
+                  <span class="index-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="index-body">
+                  <div class="lab-panel">
+                    <div class="honesty-box">
+                      <h3 class="honesty-title">Scientific Honesty &amp; Exact Scope Boundaries</h3>
+                      <ul class="honesty-list">
+                        <li>
+                          <strong>ML-KEM (FIPS 203) is NOT broken today.</strong> Anthropic's November 2026 module-lattice
+                          work (<a href="https://github.com/anthropics/formal-math" target="_blank" rel="noopener noreferrer">github.com/anthropics/formal-math</a>, <code>lattices/</code>)
+                          remains asymptotic and poses no practical threat to deployed <code>ML-KEM-1024</code> today. Adding a
+                          code-based lock is prudent long-term defense-in-depth, not panic.
+                        </li>
+                        <li>
+                          <strong><code>pi-HQC-256</code> is an experimental research construction (distinct from NIST-selected standard HQC): deploy inside hybrids today.</strong>
+                          <code>brave.new</code> pairs experimental <code>pi-HQC-256</code> with standardized <code>X25519</code> and
+                          FIPS 203 <code>ML-KEM-1024</code> via a domain-separated <code>SHA3-512</code> combiner, designed to stay
+                          confidential if two of the three key-establishment algorithms break, provided the third, your keys, and your device remain uncompromised.
+                        </li>
+                        <li>
+                          <strong>Exact Lean 4 proof boundary (Paper G, 23 pages, CC0-1.0, IACR ePrint <code>xxxx/113953</code>, submitted, awaiting ePrint ID assignment).</strong> Our 4,071-line Lean 4.36.0 proof
+                          machine-checks worst-case inner-block DFR (<code>&lt; 2^-129 / 2^-192 / 2^-256</code>) over uniform <code>Equiv.Perm (Fin n)</code>,
+                          exact <code>RM(1,7)^5</code> ML decoding, NUOD (<code>C = 1</code>), and Pratt/Lucas primality
+                          and <code>GF(2)</code> irreducibility. Outside Lean 4: the <code>SHAKE256</code> ROM bridge, outer Reed-Solomon decoder, C/JS code equivalence, computational hardness, and compiled timing/side channels.
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div class="plans-section" aria-label="Consumer and commercial plans">
+                      <h3 class="heading-sm">Consumer &amp; Commercial Plans</h3>
+                      <div class="plans-grid">
+                        <div class="kv-box plan-card">
+                          <div class="kv-label">Free</div>
+                          <div class="plan-price">$0 forever</div>
+                          <p class="plan-desc">Pure local browser lock/unlock, <code class="nowrap-token">brave-new-offline.html</code>, open <code class="nowrap-token">pi-vault</code> C11 CLI, and local MCP server.</p>
+                        </div>
+                        <div class="kv-box plan-card">
+                          <div class="kv-label">brave.new+</div>
+                          <div class="plan-price">$9/mo <span class="plan-alt">or $90/yr</span></div>
+                          <p class="plan-desc">88-character zero-knowledge <code>brave.new/s/...#k=...</code> links (atomic burn-after-reading / expiry) and 100&nbsp;GB zero-knowledge ciphertext storage (Cloudflare R2, Western Europe / WEUR). <a href="/plus"><span class="plan-link-label">Open brave.new+</span> <span class="hero-trust-arrow" aria-hidden="true">&rarr;</span></a></p>
+                        </div>
+                        <div class="kv-box plan-card">
+                          <div class="kv-label">Teams &amp; AI Agents</div>
+                          <div class="plan-price">$29/seat/mo</div>
+                          <p class="plan-desc">Shared encrypted drop-links, retention policies, audit trails, and metered <code>pivault-mcp</code> automation.</p>
+                        </div>
+                        <div class="kv-box plan-card">
+                          <div class="kv-label">Enterprise</div>
+                          <div class="plan-price">Inbound</div>
+                          <p class="plan-desc">Bespoke Lean 4 formal verification, zkVM/PQC migration audits, and regulated FIPS/HSM builds (operated strictly separately from the open core under the Golden Separation Rule).</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lab-grid-3">
+                      <div class="kv-box">
+                        <div class="kv-label">Governance</div>
+                        <div class="kv-val">Brave New Foundation (in formation, draft Swiss nonprofit statutes published). Open core, zero patents, zero telemetry.</div>
+                      </div>
+                      <div class="kv-box">
+                        <div class="kv-label">Licenses &amp; Patents</div>
+                        <div class="kv-val">Code: Apache-2.0 / MIT. Paper G (IACR ePrint xxxx/113953, submitted, awaiting ID), specs, proofs &amp; KATs: CC0-1.0. Zero-patent pledge.</div>
+                      </div>
+                      <div class="kv-box">
+                        <div class="kv-label">Browser Enforcement</div>
+                        <div class="kv-val">Strict CSP with <code>connect-src 'none'</code> in the offline edition; zero third-party hosts permitted.</div>
+                      </div>
+                    </div>
+
+                    <div class="offline-box" id="offline-banner">
+                      <div>
+                        <h3>Single-File Offline App</h3>
+                        <p id="offline-banner-desc">
+                          Download <code>brave-new-offline.html</code> and double-click it on any air-gapped computer
+                          with Wi-Fi off. Full triple-hybrid crypto and live proof inside one file.
+                        </p>
+                      </div>
+                      <div id="offline-banner-action">
+                        <a class="btn btn-solid btn-sm btn-pill" href="/brave-new-offline.html" download="brave-new-offline.html">
+                          Download brave-new-offline.html
+                        </a>
+                      </div>
+                    </div>
+
+                    <p class="agent-links-line" id="agent-links-line">
+                      <span class="meta-strip-label">For AI agents &amp; automation:</span>
+                      <a href="/llms.txt">/llms.txt</a>
+                      <a href="/SKILL.md">/SKILL.md</a>
+                      <a href="/api/openapi.json">/api/openapi.json</a>
+                      <a href="/server-card">/server-card</a>
+                      <a href="/.well-known/brave-new.json">/.well-known/brave-new.json</a>
+                      <span class="nowrap-token">Local MCP server (<code class="nowrap-token">@brave-new/pivault-mcp</code>)</span>
+                    </p>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span class="footer-brand">brave.new</span>
+      <span class="footer-credit">
+        <span class="footer-byline">Built with <svg class="heart-mark" viewBox="0 0 16 16" width="12" height="12" aria-label="love" role="img"><path d="M8 13.7S2 9.8 2 5.6A3.3 3.3 0 0 1 8 3.8a3.3 3.3 0 0 1 6 1.8c0 4.2-6 8.1-6 8.1Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg> by <a href="https://jhertner.com" target="_blank" rel="noopener noreferrer">Jonas Hertner</a></span>
+        <span class="footer-sep footer-sep-lead" aria-hidden="true">&middot;</span>
+        <span class="footer-meta-pair">
+          <span>Brave New Foundation (in formation)</span>
+          <span class="footer-sep" aria-hidden="true">&middot;</span>
+          <span class="nowrap-token">Zero patents</span>
+        </span>
+      </span>
+      <a class="footer-action" href="/brave-new-offline.html" download="brave-new-offline.html" id="footer-offline-link">Download offline app</a>
+    </div>
+  </footer>
+
+  <div class="cmd-overlay" id="cmd-overlay" role="dialog" aria-modal="true" aria-labelledby="cmd-dialog-title" aria-hidden="true">
+    <div class="bezel-tray cmd-tray">
+      <div class="bezel-card cmd-card">
+        <h2 id="cmd-dialog-title" class="sr-only">Command palette</h2>
+        <div class="cmd-search-bar">
+          <svg class="cmd-search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="7.2" cy="7.2" r="4.6"></circle>
+            <path d="M10.8 10.8 14 14"></path>
+          </svg>
+          <input type="text" id="cmd-input" class="cmd-input" autocomplete="off" spellcheck="false" placeholder="Type a command or action..." aria-label="Filter commands">
+          <button type="button" class="cmd-kbd cmd-close-btn" id="btn-cmd-close" aria-label="Close command palette">
+            <span class="cmd-close-desk" aria-hidden="true">ESC</span>
+            <span class="cmd-close-mob" aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Available commands"></div>
+        <div class="cmd-footer">
+          <span>&uarr;&darr; navigate &middot; &crarr; select &middot; esc close</span>
+          <span>Local crypto &middot; zero third-party network</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="print-key-sheet" class="print-only" aria-hidden="true"></section>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

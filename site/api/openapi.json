@@ -1,0 +1,606 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
+  "info": {
+    "title": "brave.new Zero-Knowledge Vault & Specification API",
+    "version": "1.0.2",
+    "summary": "Triple-hybrid post-quantum encrypted link relay (X25519 + FIPS 203 ML-KEM-1024 + experimental pi-HQC-256 + AES-256-GCM), accountless SHA-256 pre-hashed billing, and static verification endpoints.",
+    "description": "Cloudflare Worker + R2 (Western Europe / WEUR) + SQLite Durable Object (VaultBlobDO) API for brave.new. Wire invariants: every uploaded blob MUST be a valid PIVAULT1 v1 suite 0x0105 container with a 19,655-byte header and minimum 19,676-byte total length (header + final GCM chunk). Plaintext, filenames, and file-decryption keys never leave the client; share links place a 32-byte CSPRNG seed strictly in the client-only #k=<43 base64url chars> URL fragment (protected by ephemeral URL seed + AES-256-GCM; use recipient .pub mode for full asymmetric post-quantum protection). Billing honesty: only the SHA-256 hash of a subscription token goes to Stripe; the browser sends the bearer token over TLS to brave.new to authorize uploads and billing (separate from file-decryption keys), Stripe links payment identity to that hash, and Cloudflare processes upload IPs. Anonymous free-tier uploads are rate-limited to 10 uploads/hour per SHA-256 hashed IP (no raw IP stored in KV). HTTP requests redirect 301 to HTTPS with HSTS preload on every response. Governance: Brave New Foundation (in formation).",
+    "contact": {
+      "name": "Jonas Hertner",
+      "url": "https://brave.new/"
+    },
+    "license": {
+      "name": "CC0-1.0",
+      "identifier": "CC0-1.0",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://brave.new",
+      "description": "Production brave.new Cloudflare Worker + R2 (WEUR) edge deployment"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Vault Blobs",
+      "description": "Zero-knowledge encrypted .pivault ciphertext storage in Cloudflare R2 (WEUR) with linearizable SQLite Durable Object burn-after-reading."
+    },
+    {
+      "name": "Zero-Knowledge Billing",
+      "description": "Accountless SHA-256 pre-hashed brave.new+ and Teams bearer token lifecycle and Stripe Checkout / Billing Portal endpoints."
+    },
+    {
+      "name": "Discovery & Verification",
+      "description": "Static machine-readable parameters, Lean 4.36.0 proof registry, Known-Answer Test vectors, OpenAPI schema, and MCP SEP-2127 server card."
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "ProBearerToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "bn_pro_<43 base64url chars>",
+        "description": "256-bit client-generated subscription bearer token. Only its SHA-256 hash goes to Stripe; the browser sends this bearer token over TLS to brave.new to authorize uploads and billing (separate from file-decryption keys, which never leave your device). The Worker hashes incoming tokens with SHA-256 and checks Cloudflare KV (acct:<sha256>)."
+      },
+      "BlobDeleteToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Delete-Token",
+        "description": "Per-blob delete token returned once on POST /api/v1/blobs (stored only as SHA-256 hash inside VaultBlobDO and verified in constant time)."
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" },
+          "maxBytes": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["ok", "zeroKnowledge", "suite"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "zeroKnowledge": { "type": "boolean", "const": true },
+          "suite": { "type": "string", "const": "X25519+ML-KEM-1024+pi-HQC-256" }
+        }
+      },
+      "BlobUploadResponse": {
+        "type": "object",
+        "required": ["id", "shareUrlBase", "bytes", "expiresAt", "maxDownloads", "deleteToken", "headerSha256", "tier"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$" },
+          "shareUrlBase": {
+            "type": "string",
+            "format": "uri",
+            "description": "Base share URL without the client-only #k=<43-char-seed> fragment."
+          },
+          "bytes": { "type": "integer", "minimum": 19676 },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "maxDownloads": { "type": "integer", "minimum": 1, "maximum": 10000 },
+          "deleteToken": { "type": "string", "description": "One-time delete secret for DELETE /api/v1/blobs/{id} via X-Delete-Token." },
+          "headerSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "tier": { "type": "string", "enum": ["free_trial", "pro"] }
+        }
+      },
+      "BlobMetaResponse": {
+        "type": "object",
+        "required": ["id", "bytes", "expiresAt", "downloadsRemaining"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$" },
+          "bytes": { "type": "integer", "minimum": 19676 },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "downloadsRemaining": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "BlobDeleteResponse": {
+        "type": "object",
+        "required": ["deleted", "id"],
+        "properties": {
+          "deleted": { "type": "boolean", "const": true },
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$" }
+        }
+      },
+      "AccountStatusResponse": {
+        "type": "object",
+        "required": ["active", "tier", "plan", "seats", "maxBytes", "maxTtlSeconds", "maxDownloads", "hasBillingPortal"],
+        "properties": {
+          "active": { "type": "boolean", "const": true },
+          "tier": { "type": "string", "enum": ["pro", "teams"] },
+          "plan": { "type": "string", "enum": ["plus_monthly", "plus_yearly", "teams_monthly"] },
+          "seats": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "maxBytes": { "type": "integer", "example": 104857600 },
+          "maxTtlSeconds": { "type": "integer", "example": 315360000 },
+          "maxDownloads": { "type": "integer", "example": 25 },
+          "hasBillingPortal": { "type": "boolean" }
+        }
+      },
+      "RotateTokenRequest": {
+        "type": "object",
+        "required": ["newTokenHash"],
+        "additionalProperties": false,
+        "properties": {
+          "newTokenHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Client-computed SHA-256 hex digest of the replacement bn_pro_... token. Raw bearer tokens are rejected."
+          }
+        }
+      },
+      "RotateTokenResponse": {
+        "type": "object",
+        "required": ["rotated", "tokenHash"],
+        "properties": {
+          "rotated": { "type": "boolean", "const": true },
+          "tokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      },
+      "CheckoutSessionRequest": {
+        "type": "object",
+        "required": ["plan", "tokenHash"],
+        "additionalProperties": false,
+        "properties": {
+          "plan": { "type": "string", "enum": ["plus_monthly", "plus_yearly", "teams_monthly"] },
+          "seats": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Must be 1 (or omitted) for personal plans, and 2..100 for teams_monthly."
+          },
+          "tokenHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 hex hash of client-generated bn_pro_... token. Never send the raw token."
+          }
+        }
+      },
+      "CheckoutSessionResponse": {
+        "type": "object",
+        "required": ["checkoutUrl", "sessionId", "plan", "seats"],
+        "properties": {
+          "checkoutUrl": { "type": "string", "format": "uri" },
+          "sessionId": { "type": ["string", "null"] },
+          "plan": { "type": "string", "enum": ["plus_monthly", "plus_yearly", "teams_monthly"] },
+          "seats": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      },
+      "BillingPortalResponse": {
+        "type": "object",
+        "required": ["portalUrl"],
+        "properties": {
+          "portalUrl": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": ["Vault Blobs"],
+        "operationId": "getHealth",
+        "summary": "Check Worker health and active triple-hybrid suite",
+        "responses": {
+          "200": {
+            "description": "Worker healthy",
+            "headers": {
+              "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blobs": {
+      "post": {
+        "tags": ["Vault Blobs"],
+        "operationId": "uploadVaultBlob",
+        "summary": "Upload a sealed .pivault v1 ciphertext container to Cloudflare R2 (WEUR)",
+        "description": "Streams and validates the 19,655-byte PIVAULT1 v1 suite 0x0105 header (minimum total length 19,676 bytes) before writing ciphertext to Cloudflare R2 (WEUR) under free/<id> or pro/<id> and initializing linearizable burn/expiry state in VaultBlobDO. Unauthenticated (free_trial) uploads are rate-limited to 10 uploads per hour per SHA-256 hashed client IP (keyed rl:anon:<ipHash>:<hourBucket> in KV with 3600s TTL; raw IP is never stored in KV). Plaintext, filenames, and the #k= seed are never sent to the server.",
+        "security": [{}, { "ProBearerToken": [] }],
+        "parameters": [
+          {
+            "name": "X-Vault-Ttl",
+            "in": "header",
+            "required": false,
+            "description": "Retention TTL in seconds (60..86400 for free anonymous uploads; 60..315360000 up to 10 years for active brave.new+ Pro tokens).",
+            "schema": { "type": "integer", "minimum": 60, "maximum": 315360000 }
+          },
+          {
+            "name": "X-TTL-Seconds",
+            "in": "header",
+            "required": false,
+            "description": "Accepted alias for X-Vault-Ttl (retention TTL in seconds).",
+            "schema": { "type": "integer", "minimum": 60, "maximum": 315360000 }
+          },
+          {
+            "name": "X-Vault-Max-Downloads",
+            "in": "header",
+            "required": false,
+            "description": "Maximum download count before atomic burn (default 1; 1..100 free, 1..10000 Pro).",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 10000 }
+          },
+          {
+            "name": "X-Max-Downloads",
+            "in": "header",
+            "required": false,
+            "description": "Accepted alias for X-Vault-Max-Downloads.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 10000 }
+          },
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": false,
+            "description": "Exact ciphertext byte length (required above 16 MiB; max 5 MiB free / 100 MiB Pro).",
+            "schema": { "type": "integer", "minimum": 19676, "maximum": 104857600 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Sealed PIVAULT1 v1 suite 0x0105 binary container (19,655 B header + streaming AES-256-GCM chunks, >= 19,676 B).",
+          "content": {
+            "application/octet-stream": {
+              "schema": { "type": "string", "format": "binary" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ciphertext stored in R2 (WEUR) and registered in VaultBlobDO",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BlobUploadResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed PIVAULT1 header, payload < 19,676 B, invalid TTL/maxDownloads, or Content-Length mismatch",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "401": {
+            "description": "Invalid or revoked Pro bearer token",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "411": {
+            "description": "Content-Length header required above 16 MiB",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "413": {
+            "description": "Payload exceeds tier size limit (5 MiB free / 100 MiB Pro)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "429": {
+            "description": "Anonymous upload rate limit exceeded (10 uploads/hour per SHA-256 hashed IP); includes Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the current 1-hour fixed window resets",
+                "schema": { "type": "integer", "minimum": 1, "maximum": 3600 }
+              }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/blobs/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "128-bit base64url blob identifier (16..64 URL-safe chars).",
+          "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$" }
+        }
+      ],
+      "get": {
+        "tags": ["Vault Blobs"],
+        "operationId": "downloadVaultBlob",
+        "summary": "Atomically claim a read and stream .pivault ciphertext bytes",
+        "description": "Linearized through VaultBlobDO. Concurrent GET requests on a single-read blob return strictly [200, 410]. On final read, R2 storage is purged immediately as the stream flushes. Decryption happens strictly client-side using the #k= seed.",
+        "responses": {
+          "200": {
+            "description": "Sealed PIVAULT1 ciphertext stream",
+            "headers": {
+              "Cache-Control": { "schema": { "type": "string", "const": "no-store" } },
+              "Content-Length": { "schema": { "type": "integer", "minimum": 19676 } },
+              "X-Vault-Downloads-Remaining": {
+                "description": "Reads remaining after this download (0 means burned on server).",
+                "schema": { "type": "integer", "minimum": 0 }
+              },
+              "X-Vault-Expires-At": {
+                "description": "ISO-8601 UTC expiry timestamp.",
+                "schema": { "type": "string", "format": "date-time" }
+              },
+              "X-Vault-Header-Sha256": {
+                "description": "SHA-256 digest of the 19,655-byte PIVAULT1 header.",
+                "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": { "description": "Invalid blob ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Vault blob not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Vault blob expired or burned after reaching maxDownloads", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "429": { "description": "Edge rate limit exceeded", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      },
+      "head": {
+        "tags": ["Vault Blobs"],
+        "operationId": "headVaultBlob",
+        "summary": "Check blob existence, byte size, expiry, and remaining reads without consuming a read",
+        "responses": {
+          "200": {
+            "description": "Blob available (no read consumed)",
+            "headers": {
+              "Content-Length": { "schema": { "type": "integer", "minimum": 19676 } },
+              "X-Vault-Downloads-Remaining": { "schema": { "type": "integer", "minimum": 1 } },
+              "X-Vault-Expires-At": { "schema": { "type": "string", "format": "date-time" } }
+            }
+          },
+          "400": { "description": "Invalid blob ID" },
+          "404": { "description": "Vault blob not found" },
+          "410": { "description": "Vault blob expired or exhausted" }
+        }
+      },
+      "delete": {
+        "tags": ["Vault Blobs"],
+        "operationId": "deleteVaultBlob",
+        "summary": "Immediately burn a blob and purge R2 + Durable Object state",
+        "security": [{ "BlobDeleteToken": [] }],
+        "parameters": [
+          {
+            "name": "X-Delete-Token",
+            "in": "header",
+            "required": true,
+            "description": "One-time delete token returned when the blob was uploaded.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blob permanently deleted from R2 and VaultBlobDO",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BlobDeleteResponse" } } }
+          },
+          "400": { "description": "Invalid blob ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Missing or invalid X-Delete-Token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Vault blob not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/blobs/{id}/meta": {
+      "get": {
+        "tags": ["Vault Blobs"],
+        "operationId": "getVaultBlobMeta",
+        "summary": "Inspect non-sensitive blob metadata (bytes, expiresAt, downloadsRemaining) without consuming a read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-sensitive blob metadata",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BlobMetaResponse" } } }
+          },
+          "400": { "description": "Invalid blob ID", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Gone (expired or exhausted)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/account/status": {
+      "get": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "getAccountStatus",
+        "summary": "Verify an active brave.new+ or Teams bearer token and return tier entitlements",
+        "description": "Hashes the Authorization Bearer token locally in the Worker via SHA-256 and queries KV (acct:<sha256>). Also reachable via alias GET /api/v1/account.",
+        "security": [{ "ProBearerToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Token active",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountStatusResponse" } } }
+          },
+          "401": {
+            "description": "Missing, malformed, inactive, or revoked bearer token",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/account": {
+      "get": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "getAccountStatusAlias",
+        "summary": "Alias for GET /api/v1/account/status",
+        "security": [{ "ProBearerToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Token active",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountStatusResponse" } } }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/account/rotate": {
+      "post": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "rotateAccountToken",
+        "summary": "Rotate active bearer token using a client-pre-hashed replacement SHA-256 digest",
+        "description": "Writes the replacement acct:<newTokenHash> entry and updates sub:<subscriptionId> before revoking the previous token hash. Request body is stream-bounded to 4 KiB.",
+        "security": [{ "ProBearerToken": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RotateTokenRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token rotated and previous token revoked",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RotateTokenResponse" } } }
+          },
+          "400": { "description": "Invalid newTokenHash or raw bn_pro_ token rejected", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Unauthorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Replacement tokenHash already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "413": { "description": "Request body exceeds 4 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/checkout/session": {
+      "post": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "createCheckoutSession",
+        "summary": "Create a zero-knowledge Stripe Checkout session bound strictly to tokenHash (SHA-256)",
+        "description": "Accepts { plan, seats, tokenHash } (stream-bounded to 4 KiB). Explicitly rejects raw bn_pro_ bearer tokens so plaintext credentials never touch the Worker or Stripe.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CheckoutSessionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hosted Stripe Checkout URL created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckoutSessionResponse" } } }
+          },
+          "400": { "description": "Invalid plan, seat count, or tokenHash (or raw bn_pro_ token refused)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "tokenHash is already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "413": { "description": "Request body exceeds 4 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "502": { "description": "Upstream Stripe API error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "503": { "description": "Stripe checkout secrets not configured on deployment", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/billing/portal": {
+      "post": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "createBillingPortal",
+        "summary": "Create a Stripe Billing Portal session for the authenticated subscriber",
+        "security": [{ "ProBearerToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Hosted Stripe Billing Portal URL created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BillingPortalResponse" } } }
+          },
+          "401": { "description": "Unauthorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "No Stripe customer linked to subscription", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "502": { "description": "Upstream Stripe API error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "503": { "description": "Stripe billing portal not configured", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/stripe/webhook": {
+      "post": {
+        "tags": ["Zero-Knowledge Billing"],
+        "operationId": "handleStripeWebhook",
+        "summary": "Stripe webhook receiver (HMAC-SHA256 verified) for paid provisioning and revocation",
+        "parameters": [
+          {
+            "name": "Stripe-Signature",
+            "in": "header",
+            "required": true,
+            "description": "Stripe webhook signature header (strictly bounded <= 1024 chars, <= 8 v1 values, <= 300s clock skew).",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Webhook event verified and processed" },
+          "400": { "description": "Malformed payload or missing metadata.tokenHash", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "401": { "description": "Invalid or stale Stripe-Signature", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "413": { "description": "Webhook body exceeds 256 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/spec.json": {
+      "get": {
+        "tags": ["Discovery & Verification"],
+        "operationId": "getSpecJson",
+        "summary": "Canonical pi-HQC-128/192/256 parameters, 16-metric ISD audit, and benchmarks",
+        "responses": {
+          "200": {
+            "description": "Static JSON specification",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/proofs.json": {
+      "get": {
+        "tags": ["Discovery & Verification"],
+        "operationId": "getProofsJson",
+        "summary": "Lean 4.36.0 4,071-LOC formal proof registry, axioms audit, and scope boundaries",
+        "responses": {
+          "200": {
+            "description": "Static JSON formal proof manifest",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/kats.json": {
+      "get": {
+        "tags": ["Discovery & Verification"],
+        "operationId": "getKatsJson",
+        "summary": "Known-Answer Test digests and PIVAULT1 v1 suite 0x0105 wire format specification",
+        "responses": {
+          "200": {
+            "description": "Static JSON KAT vectors and container wire spec",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["Discovery & Verification"],
+        "operationId": "getOpenApiJson",
+        "summary": "OpenAPI 3.1.0 schema for brave.new",
+        "responses": {
+          "200": {
+            "description": "This OpenAPI 3.1.0 document",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/server-card": {
+      "get": {
+        "tags": ["Discovery & Verification"],
+        "operationId": "getMcpServerCard",
+        "summary": "MCP Server Card (SEP-2127) for @brave-new/pivault-mcp",
+        "description": "Out-of-band MCP discovery metadata following SEP-2127 (also mirrored at /.well-known/mcp/server-card.json). Omits static tool dumps; connect over stdio and invoke tools/list at runtime.",
+        "responses": {
+          "200": {
+            "description": "MCP Server Card JSON document",
+            "headers": {
+              "Cache-Control": { "schema": { "type": "string", "example": "public, max-age=300" } }
+            },
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    }
+  }
+}

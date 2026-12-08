@@ -1,0 +1,157 @@
+{
+  "schema_version": "1.0.0",
+  "project": {
+    "name": "Brave New Cryptography",
+    "short_name": "brave.new",
+    "flagship_protocol": "pi-HQC",
+    "flagship_tool": "pi-vault",
+    "version": "1.0.2",
+    "repo_release_version": "1.0.2",
+    "release_date": "2026-12-08",
+    "summary": "Experimental worst-case inner-block zero-weak-key code-based KEM (pi-HQC-128/192/256, distinct from NIST-selected standard HQC; 3.32 / 7.24 / 12.10 KiB public keys) with 4,071-LOC pure-kernel Lean 4.36.0 proofs (piHqc128_certified < 2^-129, piHqc192_certified < 2^-192, piHqc256_certified < 2^-256 over uniform Equiv.Perm (Fin n)), passing all 16 ISD audit checks, C11 reference library (4,312 LOC, < 5.1 KiB peak stack; dudect/ctgrind not yet in CI), browser/Node ES2022 crypto engine (FIPS 203 Section 7.2/7.3 checks, branchless Float64Array X25519 ladder, 1-line PIVAULT-SEED-V1 paper key, optional PIVSENC1 passphrase-wrapped .sec), and triple-hybrid file sealer (X25519 + NIST FIPS 203 ML-KEM-1024 + experimental pi-HQC-256 + AES-256-GCM).",
+    "paper_g_pages": 24,
+    "paper_g_eprint": "IACR ePrint xxxx/113953 (submitted, awaiting ePrint ID assignment, CC0-1.0)",
+    "deepmind_pr_status": "open, pending review"
+  },
+  "author": {
+    "name": "Jonas Hertner",
+    "email": "jonashertner@pm.me",
+    "orcid": "0009-0009-4575-8521",
+    "governance_status": "Brave New Foundation (in formation, draft Swiss nonprofit statutes published; not yet registered). Open core, zero patents, zero telemetry.",
+    "stewardship_target": "Brave New Foundation (in formation, draft Swiss nonprofit statutes published)"
+  },
+  "endpoints": {
+    "home": "https://brave.new/",
+    "plus": "https://brave.new/plus",
+    "offline_bundle": "https://brave.new/brave-new-offline.html",
+    "og_image": "https://brave.new/og.png",
+    "robots_txt": "https://brave.new/robots.txt",
+    "sitemap_xml": "https://brave.new/sitemap.xml",
+    "llms_txt": "https://brave.new/llms.txt",
+    "llms_full_txt": "https://brave.new/llms-full.txt",
+    "skill_md": "https://brave.new/SKILL.md",
+    "well_known": "https://brave.new/.well-known/brave-new.json",
+    "security_txt": "https://brave.new/.well-known/security.txt",
+    "api_openapi": "https://brave.new/api/openapi.json",
+    "mcp_server_card": "https://brave.new/server-card",
+    "mcp_server_card_well_known": "https://brave.new/.well-known/mcp/server-card.json",
+    "api_spec": "https://brave.new/api/spec.json",
+    "api_kats": "https://brave.new/api/kats.json",
+    "api_proofs": "https://brave.new/api/proofs.json",
+    "repository": "https://github.com/jonashertner/pi-hqc",
+    "release_v1_0_2": "https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.2",
+    "release_v1_0_1": "https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1",
+    "zenodo_version_doi": "https://doi.org/10.5281/zenodo.24980747",
+    "zenodo_concept_doi": "https://doi.org/10.5281/zenodo.24980746",
+    "deepmind_formal_papers_pr": "https://github.com/google-deepmind/formal-papers-2026/pull/24",
+    "paper_g_pdf": "https://github.com/jonashertner/pi-hqc/blob/main/paper/pi_hqc_paper.pdf",
+    "companion_paper_f_doi": "https://doi.org/10.5281/zenodo.24956847"
+  },
+  "mcp": {
+    "name": "pivault-mcp",
+    "package": "@brave-new/pivault-mcp",
+    "version": "1.0.2",
+    "server_card": "https://brave.new/server-card",
+    "protocol_version": "2024-11-05",
+    "transport": "stdio",
+    "runtime": "Node.js >= 20 (zero npm dependencies, ES2022)",
+    "entrypoint": "mcp/pivault-mcp.mjs",
+    "tools": [
+      "pivault_keygen",
+      "pivault_seal",
+      "pivault_unseal",
+      "pivault_inspect",
+      "pihqc_self_test",
+      "pivault_share",
+      "pivault_fetch_share"
+    ],
+    "security_invariants": [
+      "Secret keys (.sec) are written atomically to disk with POSIX mode 0600 and are never returned in JSON tool output or stdout.",
+      "Failed pivault_unseal and pivault_fetch_share operations never leave partial unauthenticated plaintext on disk.",
+      "Strictly offline by default (zero network requests); pivault_share and pivault_fetch_share require explicit PIVAULT_MCP_ALLOW_NETWORK=1 and strict PIVAULT_API_BASE origin pinning."
+    ]
+  },
+  "licensing": {
+    "code": "Apache-2.0 OR MIT",
+    "formal_proofs_spec_kats": "CC0-1.0",
+    "paper_prose": "CC0-1.0",
+    "patent_pledge": {
+      "status": "Irrevocable Worldwide Royalty-Free Patent Non-Assertion Pledge",
+      "standards_compatibility": [
+        "IETF BCP 79 / RFC 8179",
+        "NIST Post-Quantum Cryptography Standardization"
+      ],
+      "uri": "https://github.com/jonashertner/pi-hqc/blob/main/PATENTS.md"
+    }
+  },
+  "storage_architecture": {
+    "default_local_mode": "Browser RAM only (not disk streaming; use native C11 pi-vault CLI for large files); 0 bytes transmitted; works offline with Wi-Fi off; .pivault and raw .sec (or optional PIVSENC1 passphrase-wrapped .sec.enc) saved strictly to local disk.",
+    "optional_encrypted_links": {
+      "ciphertext_store": "Cloudflare R2 (Western Europe / WEUR) under random 128-bit IDs (free/ or pro/); zero plaintext, filenames, or file-decryption keys stored.",
+      "decryption_key": "Protected by a 256-bit ephemeral URL seed + AES-256-GCM in the client-only #k= URL fragment (anyone with the full link can decrypt; use recipient .pub mode for full asymmetric post-quantum protection; RFC 3986 forbids browsers from transmitting fragments to servers).",
+      "burn_and_expiry": "Single-threaded SQLite Durable Object (VaultBlobDO) linearizes reads (concurrent GETs return [200, 410]), purges R2 immediately after final read, schedules expiry alarm() purges, enforces a mandatory 2-day R2 bucket lifecycle rule on free/ objects, and rate-limits anonymous uploads to 10/hour per SHA-256 hashed IP."
+    },
+    "offline_bundle": "Single self-contained brave-new-offline.html running from file:// with strict CSP connect-src 'none' and 0 fetch() calls.",
+    "billing_honesty": "Only the SHA-256 hash of your subscription token goes to Stripe; your browser sends the bearer token over TLS to brave.new to authorize uploads and billing (separate from file-decryption keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes your IP on upload."
+  },
+  "plans": {
+    "golden_separation_rule": "Commercial hosted and enterprise offerings are operated strictly separately from the open core under Brave New Foundation (in formation).",
+    "tiers": [
+      {
+        "id": "free",
+        "name": "Free",
+        "price": "$0 forever",
+        "summary": "Pure local browser lock/unlock, brave-new-offline.html, open pi-vault C11 CLI, and local MCP server."
+      },
+      {
+        "id": "brave-new-plus",
+        "name": "brave.new+",
+        "price": "$9/mo or $90/yr",
+        "summary": "88-character zero-knowledge brave.new/s/...#k=... links (atomic burn-after-reading / expiry) and 100 GB zero-knowledge ciphertext storage (Cloudflare R2, Western Europe / WEUR)."
+      },
+      {
+        "id": "teams-agents",
+        "name": "Teams & AI Agents",
+        "price": "$29/seat/mo",
+        "summary": "Shared encrypted drop-links, retention policies, audit trails, and metered pivault-mcp automation."
+      },
+      {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "price": "Inbound",
+        "summary": "Bespoke Lean 4 formal verification, zkVM/PQC migration audits, and regulated FIPS/HSM builds."
+      }
+    ]
+  },
+  "deployment_guidance": {
+    "policy": "hybrid-first",
+    "hybrid_claim": "Designed to stay confidential if two of the three key-establishment algorithms break, provided the third, your keys, and your device remain uncompromised.",
+    "recommended_today": "X25519 + NIST FIPS 203 ML-KEM-1024 + experimental pi-HQC-256 + AES-256-GCM (pi-vault suite 0x0105)",
+    "standalone_warning": "pi-HQC-256 is an experimental research construction distinct from NIST-selected standard HQC. Do not deploy standalone pi-HQC as the sole confidentiality layer prior to multi-year public cryptanalysis."
+  },
+  "integrity": {
+    "lean_toolchain": "leanprover/lean4:v4.36.0",
+    "lean_loc": 4071,
+    "lean_modules": 11,
+    "lean_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "lean_forbidden_tokens": {
+      "sorry": 0,
+      "custom_axiom": 0,
+      "native_decide": 0,
+      "set_option": 0
+    },
+    "c11_compiler_flags": "-std=c11 -Wall -Wextra -Werror -O3",
+    "c11_loc": 4312,
+    "c11_peak_stack_kib_max": 5.1,
+    "c11_stack_verified_on": "128 KiB pthreads",
+    "pivault_wire_magic": "PIVAULT1",
+    "pivault_suite_id": "0x0105",
+    "offline_bundle_filename": "brave-new-offline.html",
+    "offline_bundle_bytes": 408591,
+    "offline_bundle_sha256": "068b1f01f1f61cd1938106d45baa3154ba860d63a0f8919d5673a15ac02858a2"
+  }
+}

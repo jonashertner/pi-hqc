@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "new.brave/pivault-mcp",
+  "version": "1.0.2",
+  "title": "brave.new pi-vault MCP Server",
+  "description": "Zero-dependency local stdio MCP server for triple-hybrid post-quantum file encryption (X25519 + NIST FIPS 203 ML-KEM-1024 + experimental pi-HQC-256 + AES-256-GCM), bit-exact with native C11 pi-vault. Strictly offline by default; optional opt-in encrypted link tools require PIVAULT_MCP_ALLOW_NETWORK=1. Runtime tools and resources are discovered via MCP tools/list and resources/list.",
+  "websiteUrl": "https://brave.new/",
+  "repository": {
+    "url": "https://github.com/jonashertner/pi-hqc"
+  },
+  "license": "CC0-1.0",
+  "transport": {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@brave-new/pivault-mcp"],
+    "localCommand": "node",
+    "localArgs": ["mcp/pivault-mcp.mjs"],
+    "supportedProtocolVersions": [
+      "2024-11-05",
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25"
+    ]
+  },
+  "remotes": [],
+  "_meta": {
+    "io.modelcontextprotocol/server-card": {
+      "spec": "SEP-2127",
+      "runtimeDiscovery": "Static tool listings are omitted per SEP-2127; connect via stdio and invoke tools/list and resources/list at runtime."
+    },
+    "new.brave/discovery": {
+      "skill": "https://brave.new/SKILL.md",
+      "llms": "https://brave.new/llms.txt",
+      "llmsFull": "https://brave.new/llms-full.txt",
+      "openapi": "https://brave.new/api/openapi.json",
+      "spec": "https://brave.new/api/spec.json",
+      "proofs": "https://brave.new/api/proofs.json",
+      "kats": "https://brave.new/api/kats.json",
+      "manifest": "https://brave.new/.well-known/brave-new.json",
+      "security": "https://brave.new/.well-known/security.txt"
+    },
+    "new.brave/security": {
+      "defaultOffline": true,
+      "networkOptInEnv": "PIVAULT_MCP_ALLOW_NETWORK=1",
+      "pinnedApiBaseEnv": "PIVAULT_API_BASE",
+      "workspaceConfinementEnv": "PIVAULT_MCP_ROOT",
+      "secretKeyMode": "0600",
+      "secretKeyReturnedInOutput": false,
+      "storage": "Cloudflare R2 (Western Europe / WEUR) for opt-in ciphertext links only",
+      "governance": "Brave New Foundation (in formation)"
+    }
+  }
+}

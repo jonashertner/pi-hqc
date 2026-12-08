@@ -1,0 +1,6 @@
+Contact: mailto:security@brave.new
+Contact: https://github.com/jonashertner/pi-hqc/security/advisories/new
+Expires: 2027-12-08T23:59:59.000Z
+Preferred-Languages: en, de
+Canonical: https://brave.new/.well-known/security.txt
+Policy: https://github.com/jonashertner/pi-hqc/blob/main/SECURITY.md

@@ -1,14 +1,21 @@
 /**
  * brave.new Zero-Dependency ES2022 Cryptographic Engine
  *
- * Bit-exact standalone implementations (portable JS functional reference;
- * use the native C11 libpihqc.a / pi-vault library for hardware constant-time execution):
+ * Bit-exact standalone implementations:
  *   1. FIPS 202 Keccak-f[1600]: SHAKE128, SHAKE256, SHA3-256, SHA3-512 (32-bit split lanes)
- *   2. pi-HQC-128, pi-HQC-192, pi-HQC-256 (matching C11 src/pihqc.c bit-for-bit)
- *   3. RFC 7748 X25519 (pure BigInt Montgomery ladder; portable JS functional reference)
- *   4. NIST FIPS 203 ML-KEM-1024 (pure JS NTT, K-PKE, IND-CCA2 KEM)
- *   5. AES-256-GCM (WebCrypto crypto.subtle with bit-exact pure-JS fallback for non-secure contexts)
- *   6. Exact .pivault v1 wire format (compatible with native C11 pi-vault CLI)
+ *   2. pi-HQC-128, pi-HQC-192, pi-HQC-256 (matching C11 src/pihqc.c bit-for-bit; non-constant-time in JS)
+ *   3. RFC 7748 X25519 (branchless 16-limb Float64Array Montgomery ladder; zero BigInt, zero secret branches)
+ *   4. NIST FIPS 203 ML-KEM-1024 (pure JS NTT, K-PKE, IND-CCA2 KEM with Section 7.2/7.3 key validation)
+ *   5. AES-256-GCM (WebCrypto crypto.subtle preferred; bit-exact non-constant-time pure-JS fallback if unavailable)
+ *   6. Exact .pivault v1 wire format (compatible with native C11 pi-vault CLI) + PIVSENC1 passphrase wrapping
+ *   7. Zero-dependency POSIX ustar (.tar) archiver and hardened extractor
+ *   8. 1-line PIVAULT-SEED-V1 Crockford Base32 paper key + legacy 480-row Base64 recovery
+ *
+ * Security & timing note: Browser JavaScript uses WebCrypto crypto.subtle for AES-256-GCM and PBKDF2
+ * when available, and a branchless typed-array Montgomery ladder for X25519. pi-HQC in JS is
+ * non-constant-time, and JavaScript runtimes do not provide hardware constant-time guarantees.
+ * For constant-time design, use the native C11 pi-vault CLI with OpenSSL (automated timing tests
+ * such as dudect/ctgrind are not yet in CI).
  *
  * Zero external dependencies. Zero network requests.
  */
@@ -90,6 +97,22 @@ function writeU32LE(buf, off, val) {
   buf[off + 1] = (val >>> 8) & 0xff;
   buf[off + 2] = (val >>> 16) & 0xff;
   buf[off + 3] = (val >>> 24) & 0xff;
+}
+
+function readU32BE(buf, off) {
+  return (
+    ((buf[off] << 24) |
+      (buf[off + 1] << 16) |
+      (buf[off + 2] << 8) |
+      buf[off + 3]) >>> 0
+  );
+}
+
+function writeU32BE(buf, off, val) {
+  buf[off] = (val >>> 24) & 0xff;
+  buf[off + 1] = (val >>> 16) & 0xff;
+  buf[off + 2] = (val >>> 8) & 0xff;
+  buf[off + 3] = val & 0xff;
 }
 
 function writeU64LE(buf, off, valBigOrNum) {
@@ -585,7 +608,7 @@ function rsDecode(rcv, p) {
     syn[j] = acc;
   }
 
-  // 2. Berlekamp-Massey (portable JS functional reference matching C11 structure)
+  // 2. Berlekamp-Massey (portable JS functional reference; constant-time C11 implementation in libpihqc.a)
   sigma[0] = 1;
   B[1] = 1;
   let L = 0;
@@ -1101,7 +1124,7 @@ export function pihqcDecaps(level, ct, dk) {
   const yDec = polyXor(v, piUy);
   const mPrime = codeDecode(yDec, p);
 
-  // FO re-encryption (portable JS functional reference; constant-time impl is in C11 libpihqc.a)
+  // Fujisaki-Okamoto re-encryption (portable JS functional reference; constant-time C11 implementation in libpihqc.a)
   const { r1: r1p, suppR2: suppR2p, e: ep } = pihqcExpandNoise(mPrime, ek, salt, p);
   const hr2p = gf2xMulBySupport(h, suppR2p, p.n, p.nU32, p.lastU32Mask);
   const up = polyXor(r1p, hr2p);
@@ -1121,102 +1144,170 @@ export function pihqcDecaps(level, ct, dk) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. RFC 7748 X25519 (Pure BigInt Montgomery Ladder, Portable Functional Reference)
+// 3. RFC 7748 X25519 (Branchless 16-Limb Float64Array Montgomery Ladder)
 // ---------------------------------------------------------------------------
 
-const X25519_P = (1n << 255n) - 19n;
-const X25519_A24 = 121665n;
 const X25519_BASEPOINT = new Uint8Array(32);
 X25519_BASEPOINT[0] = 9;
 
-function modP(a) {
-  const r = a % X25519_P;
-  return r >= 0n ? r : r + X25519_P;
+function x25519Gf(init) {
+  const r = new Float64Array(16);
+  if (init) {
+    for (let i = 0; i < init.length; i++) r[i] = init[i];
+  }
+  return r;
 }
 
-function powModP(base, exp) {
-  let result = 1n;
-  let b = modP(base);
-  let e = exp;
-  while (e > 0n) {
-    if ((e & 1n) === 1n) result = (result * b) % X25519_P;
-    b = (b * b) % X25519_P;
-    e >>= 1n;
+const X25519_121665 = x25519Gf([0xdb41, 1]);
+
+function x25519Carry(o) {
+  for (let i = 0; i < 16; i++) {
+    o[i] += 65536;
+    const c = Math.floor(o[i] / 65536);
+    if (i < 15) {
+      o[i + 1] += c - 1;
+    } else {
+      o[0] += 38 * (c - 1);
+    }
+    o[i] -= c * 65536;
   }
-  return result;
 }
 
-function decodeLE256(bytes, maskTopBit) {
-  let acc = 0n;
-  for (let i = 31; i >= 0; i--) {
-    let b = bytes[i];
-    if (i === 31 && maskTopBit) b &= 0x7f;
-    acc = (acc << 8n) | BigInt(b);
+function x25519Cswap(p, q, swapBit) {
+  // Pure branchless arithmetic swap for swapBit in {0, 1} (zero secret-dependent `if`)
+  for (let i = 0; i < 16; i++) {
+    const t = swapBit * (p[i] - q[i]);
+    p[i] -= t;
+    q[i] += t;
   }
-  return acc;
 }
 
-function encodeLE256(val) {
-  const out = new Uint8Array(32);
-  let v = modP(val);
-  for (let i = 0; i < 32; i++) {
-    out[i] = Number(v & 0xffn);
-    v >>= 8n;
+function x25519Unpack(o, n) {
+  for (let i = 0; i < 16; i++) {
+    o[i] = n[2 * i] + (n[2 * i + 1] << 8);
   }
-  return out;
+  o[15] &= 0x7fff;
+}
+
+function x25519Pack(o, n) {
+  const m = x25519Gf();
+  const t = x25519Gf();
+  for (let i = 0; i < 16; i++) t[i] = n[i];
+  x25519Carry(t);
+  x25519Carry(t);
+  x25519Carry(t);
+  for (let j = 0; j < 2; j++) {
+    m[0] = t[0] - 0xffed;
+    for (let i = 1; i < 15; i++) {
+      m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1);
+      m[i - 1] &= 0xffff;
+    }
+    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1);
+    const borrow = (m[15] >> 16) & 1;
+    m[14] &= 0xffff;
+    x25519Cswap(t, m, 1 - borrow);
+  }
+  for (let i = 0; i < 16; i++) {
+    o[2 * i] = t[i] & 0xff;
+    o[2 * i + 1] = t[i] >> 8;
+  }
+}
+
+function x25519Add(o, a, b) {
+  for (let i = 0; i < 16; i++) o[i] = a[i] + b[i];
+}
+
+function x25519Sub(o, a, b) {
+  for (let i = 0; i < 16; i++) o[i] = a[i] - b[i];
+}
+
+function x25519Mul(o, a, b) {
+  const t = new Float64Array(31);
+  for (let i = 0; i < 16; i++) {
+    const ai = a[i];
+    for (let j = 0; j < 16; j++) {
+      t[i + j] += ai * b[j];
+    }
+  }
+  for (let i = 0; i < 15; i++) {
+    t[i] += 38 * t[i + 16];
+  }
+  for (let i = 0; i < 16; i++) o[i] = t[i];
+  x25519Carry(o);
+  x25519Carry(o);
+}
+
+function x25519Sqr(o, a) {
+  x25519Mul(o, a, a);
+}
+
+function x25519Inv(o, z) {
+  const c = x25519Gf();
+  for (let i = 0; i < 16; i++) c[i] = z[i];
+  // Fixed exponentiation chain for z^(2^255 - 21) mod (2^255 - 19)
+  for (let bit = 253; bit >= 0; bit--) {
+    x25519Sqr(c, c);
+    if (bit !== 2 && bit !== 4) x25519Mul(c, c, z);
+  }
+  for (let i = 0; i < 16; i++) o[i] = c[i];
 }
 
 export function x25519ScalarMult(scalarBytes, uBytes) {
   if (scalarBytes.length !== 32 || uBytes.length !== 32) {
     throw new Error('X25519 inputs must be 32 bytes');
   }
-  const kBytes = new Uint8Array(scalarBytes);
-  kBytes[0] &= 248;
-  kBytes[31] &= 127;
-  kBytes[31] |= 64;
+  const z = new Uint8Array(32);
+  z.set(scalarBytes);
+  z[0] &= 248;
+  z[31] = (z[31] & 127) | 64;
 
-  const k = decodeLE256(kBytes, false);
-  const x1 = decodeLE256(uBytes, true) % X25519_P;
+  const x = x25519Gf();
+  x25519Unpack(x, uBytes);
 
-  let x2 = 1n;
-  let z2 = 0n;
-  let x3 = x1;
-  let z3 = 1n;
-  let swap = 0n;
+  const a = x25519Gf([1]);
+  const b = x25519Gf();
+  for (let i = 0; i < 16; i++) b[i] = x[i];
+  const c = x25519Gf();
+  const d = x25519Gf([1]);
+  const e = x25519Gf();
+  const f = x25519Gf();
+  let swap = 0;
 
-  for (let t = 254n; t >= 0n; t--) {
-    const kt = (k >> t) & 1n;
-    swap ^= kt;
-    if (swap === 1n) {
-      let tmp = x2; x2 = x3; x3 = tmp;
-      tmp = z2; z2 = z3; z3 = tmp;
-    }
-    swap = kt;
+  for (let i = 254; i >= 0; i--) {
+    const r = (z[i >>> 3] >>> (i & 7)) & 1;
+    swap ^= r;
+    x25519Cswap(a, b, swap);
+    x25519Cswap(c, d, swap);
+    swap = r;
 
-    const A = modP(x2 + z2);
-    const AA = (A * A) % X25519_P;
-    const B = modP(x2 - z2);
-    const BB = (B * B) % X25519_P;
-    const E = modP(AA - BB);
-    const C = modP(x3 + z3);
-    const D = modP(x3 - z3);
-    const DA = (D * A) % X25519_P;
-    const CB = (C * B) % X25519_P;
-    const t1 = modP(DA + CB);
-    const t2 = modP(DA - CB);
-    x3 = (t1 * t1) % X25519_P;
-    z3 = (x1 * ((t2 * t2) % X25519_P)) % X25519_P;
-    x2 = (AA * BB) % X25519_P;
-    z2 = (E * ((AA + X25519_A24 * E) % X25519_P)) % X25519_P;
+    x25519Add(e, a, c);
+    x25519Sub(a, a, c);
+    x25519Add(c, b, d);
+    x25519Sub(b, b, d);
+    x25519Sqr(d, e);
+    x25519Sqr(f, a);
+    x25519Mul(a, c, a);
+    x25519Mul(c, b, e);
+    x25519Add(e, a, c);
+    x25519Sub(a, a, c);
+    x25519Sqr(b, a);
+    x25519Sub(c, d, f);
+    x25519Mul(a, c, X25519_121665);
+    x25519Add(a, a, d);
+    x25519Mul(c, c, a);
+    x25519Mul(a, d, f);
+    x25519Mul(d, b, x);
+    x25519Sqr(b, e);
   }
+  x25519Cswap(a, b, swap);
+  x25519Cswap(c, d, swap);
 
-  if (swap === 1n) {
-    let tmp = x2; x2 = x3; x3 = tmp;
-    tmp = z2; z2 = z3; z3 = tmp;
-  }
-
-  const z2Inv = powModP(z2, X25519_P - 2n);
-  return encodeLE256((x2 * z2Inv) % X25519_P);
+  x25519Inv(c, c);
+  x25519Mul(a, a, c);
+  const out = new Uint8Array(32);
+  x25519Pack(out, a);
+  z.fill(0);
+  return out;
 }
 
 export function x25519KeyGen() {
@@ -1471,17 +1562,42 @@ function mlkemKPkeKeyGen(dSeed) {
   return { ekPke, dkPke };
 }
 
-function mlkemKPkeEncrypt(ekPke, m, r) {
+// FIPS 203 Section 7.2: Encapsulation key type & modulus check (all 1,024 12-bit ints < q = 3329)
+export function mlkem1024ValidateEk(ek) {
+  if (!(ek instanceof Uint8Array) || ek.length !== 1568) {
+    throw new Error('Invalid ML-KEM-1024 encapsulation key length (expected 1,568 bytes)');
+  }
   const tHat = [];
   for (let i = 0; i < MLKEM_K; i++) {
-    const coeffs = mlkemByteDecode(ekPke, i * 384, 12);
+    const coeffs = mlkemByteDecode(ek, i * 384, 12);
     for (let c = 0; c < 256; c++) {
       if (coeffs[c] >= MLKEM_Q) {
-        throw new Error('ML-KEM-1024 encapsulation key failed FIPS 203 modulus check');
+        throw new Error(
+          `ML-KEM-1024 encapsulation key failed FIPS 203 Section 7.2 modulus check (poly ${i}, coeff ${c} = ${coeffs[c]} >= 3329)`
+        );
       }
     }
     tHat.push(coeffs);
   }
+  return tHat;
+}
+
+// FIPS 203 Section 7.3: Decapsulation key type, embedded ek modulus, and H(ek) hash check
+export function mlkem1024ValidateDk(dk) {
+  if (!(dk instanceof Uint8Array) || dk.length !== 3168) {
+    throw new Error('Invalid ML-KEM-1024 decapsulation key length (expected 3,168 bytes)');
+  }
+  const ekPke = dk.subarray(1536, 3104);
+  const hStored = dk.subarray(3104, 3136);
+  const hComputed = sha3_256(ekPke);
+  if (!ctMemEq(hComputed, hStored)) {
+    throw new Error('ML-KEM-1024 decapsulation key failed FIPS 203 Section 7.3 hash check (H(ek) mismatch)');
+  }
+  mlkem1024ValidateEk(ekPke);
+}
+
+function mlkemKPkeEncrypt(ekPke, m, r, preDecodedTHat = null) {
+  const tHat = preDecodedTHat || mlkem1024ValidateEk(ekPke);
   const rho = ekPke.subarray(384 * MLKEM_K, 384 * MLKEM_K + 32);
 
   let nonce = 0;
@@ -1546,12 +1662,12 @@ export function mlkem1024KeyGen() {
 }
 
 export function mlkem1024EncapsInternal(pk, m) {
-  if (pk.length !== 1568) throw new Error('Invalid ML-KEM-1024 public key length');
+  const tHat = mlkem1024ValidateEk(pk);
   const hEk = sha3_256(pk);
   const kr = sha3_512(concatBytes(m, hEk));
   const ss = kr.slice(0, 32);
   const r = kr.subarray(32, 64);
-  const ct = mlkemKPkeEncrypt(pk, m, r);
+  const ct = mlkemKPkeEncrypt(pk, m, r, tHat);
   return { ct, ss };
 }
 
@@ -1561,7 +1677,7 @@ export function mlkem1024Encaps(pk) {
 
 export function mlkem1024Decaps(ct, sk) {
   if (ct.length !== 1568) throw new Error('Invalid ML-KEM-1024 ciphertext length');
-  if (sk.length !== 3168) throw new Error('Invalid ML-KEM-1024 secret key length');
+  mlkem1024ValidateDk(sk);
   const dkPke = sk.subarray(0, 1536);
   const ekPke = sk.subarray(1536, 3104);
   const h = sk.subarray(3104, 3136);
@@ -1783,6 +1899,7 @@ export async function createAes256GcmContext(key32, forcePureJs = false) {
     );
     return {
       backend: 'WebCrypto AES-256-GCM',
+      isFallback: false,
       async encryptChunk(iv12, aad, pt) {
         const res = await subtle.encrypt(
           { name: 'AES-GCM', iv: iv12, additionalData: aad, tagLength: 128 },
@@ -1802,12 +1919,13 @@ export async function createAes256GcmContext(key32, forcePureJs = false) {
     };
   }
 
-  // Pure-JS fallback for offline file:// contexts where crypto.subtle may be disabled
+  // Pure-JS fallback for non-secure contexts (e.g., restricted file://) lacking crypto.subtle
   const rk = aes256ExpandKey(key32);
   const h = new Uint8Array(16);
   aes256EncryptBlock(rk, new Uint8Array(16), h);
   return {
-    backend: 'Pure-JS AES-256-GCM (offline fallback)',
+    backend: 'Pure-JS AES-256-GCM (non-constant-time offline fallback)',
+    isFallback: true,
     async encryptChunk(iv12, aad, pt) {
       const { out, tag } = gcmPureJsCrypt(rk, h, iv12, aad, pt, true);
       const res = new Uint8Array(out.length + 16);
@@ -1835,6 +1953,7 @@ export async function createAes256GcmContext(key32, forcePureJs = false) {
 export const PIVAULT_CONSTANTS = Object.freeze({
   PUB_MAGIC: 'PIVPUB01',
   SEC_MAGIC: 'PIVSEC01',
+  SEC_ENC_MAGIC: 'PIVSENC1',
   FILE_MAGIC: 'PIVAULT1',
   VERSION: 1,
   SUITE_TRIPLE_L5: 0x0105,
@@ -1856,17 +1975,27 @@ export const PIVAULT_CONSTANTS = Object.freeze({
   PUB_FILE_BYTES: 14007,
   SEC_BODY_BYTES: 17255,
   SEC_FILE_BYTES: 17271,
+  SEC_ENC_HDR_BYTES: 40,
+  SEC_ENC_SALT_BYTES: 16,
+  SEC_ENC_IV_BYTES: 12,
+  SEC_ENC_PBKDF2_ITERS: 600000,
+  SEC_ENC_MIN_ITERS: 100000,
+  SEC_ENC_MAX_ITERS: 10000000,
+  SEC_ENC_FILE_BYTES: 17327,
   HDR_META_BYTES: 80,
   HDR_CT_BYTES: 19575,
-  HDR_TOTAL_BYTES: 19655
+  HDR_TOTAL_BYTES: 19655,
+  MIN_CONTAINER_BYTES: 19676
 });
 
 const PIV_PUB_MAGIC_BYTES = asciiBytes(PIVAULT_CONSTANTS.PUB_MAGIC);
 const PIV_SEC_MAGIC_BYTES = asciiBytes(PIVAULT_CONSTANTS.SEC_MAGIC);
+const PIV_SEC_ENC_MAGIC_BYTES = asciiBytes(PIVAULT_CONSTANTS.SEC_ENC_MAGIC);
 const PIV_FILE_MAGIC_BYTES = asciiBytes(PIVAULT_CONSTANTS.FILE_MAGIC);
 const PIV_COMBINER_DOMAIN_BYTES = asciiBytes(
   'pi-vault-v1|X25519+ML-KEM-1024+pi-HQC-256|AES-256-GCM'
 );
+const PIV_SHARE_SEED_DOMAIN_BYTES = asciiBytes('brave-new-share-v1');
 
 export function pivaultComputePkHash(pkX25519, pkMlkem, ekPihqc) {
   const h = createSha3_256();
@@ -1906,11 +2035,7 @@ function pivaultBuildChunkNonceAndAad(noncePrefix, headerHash, chunkIdx, finalFl
   return { nonce, aad };
 }
 
-export function pivaultKeyGen() {
-  const x = x25519KeyGen();
-  const m = mlkem1024KeyGen();
-  const h = pihqcKeyGen(256);
-
+function assemblePivaultKeypair(x, m, h) {
   const C = PIVAULT_CONSTANTS;
   const pubFile = new Uint8Array(C.PUB_FILE_BYTES);
   pubFile.set(PIV_PUB_MAGIC_BYTES, 0);
@@ -1938,6 +2063,11 @@ export function pivaultKeyGen() {
 
   const pkHash = pivaultComputePkHash(x.pk, m.pk, h.ek);
 
+  // Zero temporary component secret buffers after packing into secFile
+  x.sk.fill(0);
+  m.sk.fill(0);
+  h.dk.fill(0);
+
   return {
     pubFile,
     secFile,
@@ -1952,6 +2082,41 @@ export function pivaultKeyGen() {
       pihqc256Ek: C.PIHQC256_EK_BYTES
     }
   };
+}
+
+export function pivaultKeyGen() {
+  const x = x25519KeyGen();
+  const m = mlkem1024KeyGen();
+  const h = pihqcKeyGen(256);
+  return assemblePivaultKeypair(x, m, h);
+}
+
+export function pivaultKeyGenFromSeed(seed32) {
+  const seed = seed32 instanceof Uint8Array ? seed32 : new Uint8Array(seed32);
+  if (seed.length !== 32) {
+    throw new Error(`Invalid share seed length: expected 32 bytes, got ${seed.length}`);
+  }
+  const expanded = createShake256()
+    .absorb(PIV_SHARE_SEED_DOMAIN_BYTES)
+    .absorb(seed)
+    .finalize()
+    .squeeze(192);
+  try {
+    // 32 B clamped X25519 scalar + 64 B ML-KEM-1024 (d, z) + 96 B pi-HQC-256 (seedEk, seedDk, skRej)
+    const xSk = new Uint8Array(expanded.subarray(0, 32));
+    xSk[0] &= 248;
+    xSk[31] &= 127;
+    xSk[31] |= 64;
+    const xPk = x25519ScalarMult(xSk, X25519_BASEPOINT);
+    const m = mlkem1024KeyGenInternal(
+      expanded.subarray(32, 64),
+      expanded.subarray(64, 96)
+    );
+    const h = pihqcKeyGenDerand(256, expanded.subarray(96, 192));
+    return assemblePivaultKeypair({ pk: xPk, sk: xSk }, m, h);
+  } finally {
+    expanded.fill(0);
+  }
 }
 
 export function pivaultParsePub(pubBytes) {
@@ -1972,6 +2137,8 @@ export function pivaultParsePub(pubBytes) {
   const pkX25519 = pubBytes.subarray(16, 48);
   const pkMlkem = pubBytes.subarray(48, 1616);
   const ekPihqc = pubBytes.subarray(1616, 14007);
+  // FIPS 203 Section 7.2 encapsulation key modulus validation
+  mlkem1024ValidateEk(pkMlkem);
   const pkHash = pivaultComputePkHash(pkX25519, pkMlkem, ekPihqc);
   return { pkX25519, pkMlkem, ekPihqc, pkHash, fingerprint: bytesToHex(pkHash) };
 }
@@ -1997,6 +2164,11 @@ export function pivaultParseSec(secBytes) {
   const pkMlkem = secBytes.subarray(3248, 4816);
   const dkPihqc = secBytes.subarray(4816, 17271);
   const ekPihqc = dkPihqc.subarray(64, 64 + C.PIHQC256_EK_BYTES);
+  // FIPS 203 Section 7.3 decapsulation key hash + embedded ek validation
+  mlkem1024ValidateDk(skMlkem);
+  if (!ctMemEq(skMlkem.subarray(1536, 3104), pkMlkem)) {
+    throw new Error('Invalid .sec key: ML-KEM-1024 public key does not match embedded dk.ek');
+  }
   const pkHash = pivaultComputePkHash(pkX25519, pkMlkem, ekPihqc);
   return { skX25519, pkX25519, skMlkem, pkMlkem, dkPihqc, ekPihqc, pkHash, fingerprint: bytesToHex(pkHash) };
 }
@@ -2159,7 +2331,8 @@ export async function pivaultEncrypt(pubBytes, plaintextBytes, options = {}) {
     plaintextBytes: pt.length,
     headerSha3_256: bytesToHex(headerHash),
     recipientFingerprint: pub.fingerprint,
-    aeadBackend: aead.backend
+    aeadBackend: aead.backend,
+    aeadIsFallback: Boolean(aead.isFallback)
   };
 }
 
@@ -2298,6 +2471,1121 @@ export async function pivaultDecrypt(secBytes, containerBytes, options = {}) {
     plaintextBytes: totalPt,
     headerSha3_256: bytesToHex(headerHash),
     recipientFingerprint: sec.fingerprint,
-    aeadBackend: aead.backend
+    aeadBackend: aead.backend,
+    aeadIsFallback: Boolean(aead.isFallback)
   };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Zero-Dependency POSIX ustar (.tar) Archiver & Hardened Extractor
+// ---------------------------------------------------------------------------
+
+const TEXT_DECODER_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+const TAR_BLOCK_BYTES = 512;
+const TAR_MAX_OCTAL_SIZE = 0o77777777777; // 8 GiB - 1
+const TAR_DEFAULT_MAX_FILES = 1000;
+const TAR_DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024; // 512 MiB
+const TAR_DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024;  // 256 MiB
+
+function truncateUtf8ToBytes(str, maxBytes) {
+  if (TEXT_ENCODER.encode(str).length <= maxBytes) return str;
+  let out = '';
+  let used = 0;
+  for (const ch of str) {
+    const chBytes = TEXT_ENCODER.encode(ch).length;
+    if (used + chBytes > maxBytes) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out;
+}
+
+function fitFileNameWithExt(baseName, maxBytes, suffix = '') {
+  const sufBytes = TEXT_ENCODER.encode(suffix).length;
+  const budget = maxBytes - sufBytes;
+  if (budget <= 0) return truncateUtf8ToBytes(suffix, maxBytes);
+
+  const dotIdx = baseName.lastIndexOf('.');
+  let stem = baseName;
+  let ext = '';
+  if (dotIdx > 0 && dotIdx < baseName.length - 1) {
+    const candExt = baseName.slice(dotIdx);
+    const extBytes = TEXT_ENCODER.encode(candExt).length;
+    if (extBytes <= 20 && extBytes < budget - 1) {
+      stem = baseName.slice(0, dotIdx);
+      ext = candExt;
+    }
+  }
+  const stemBudget = budget - TEXT_ENCODER.encode(ext).length;
+  const trimmedStem = truncateUtf8ToBytes(stem, Math.max(1, stemBudget)) || 'file';
+  return `${trimmedStem}${suffix}${ext}`;
+}
+
+function sanitizeTarPath(rawName) {
+  const replaced = String(rawName || '')
+    .replace(/\\/g, '/')
+    .replace(/[\x00-\x1f\x7f]/g, '');
+  const segs = replaced
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s !== '.' && s !== '..');
+  if (segs.length === 0) return 'file';
+  if (/^[A-Za-z]:/.test(segs[0])) {
+    segs[0] = segs[0].replace(/^[A-Za-z]:+/, '') || 'file';
+  }
+  return segs.join('/');
+}
+
+function splitUstarPath(cleanPath) {
+  if (TEXT_ENCODER.encode(cleanPath).length <= 100) {
+    return { prefix: '', name: cleanPath, fullPath: cleanPath };
+  }
+
+  // Try splitting at a '/' boundary so prefix <= 155 B and name <= 100 B
+  for (let idx = cleanPath.lastIndexOf('/'); idx > 0; idx = cleanPath.lastIndexOf('/', idx - 1)) {
+    const left = cleanPath.slice(0, idx);
+    const right = cleanPath.slice(idx + 1);
+    if (
+      right.length > 0 &&
+      TEXT_ENCODER.encode(left).length <= 155 &&
+      TEXT_ENCODER.encode(right).length <= 100
+    ) {
+      return { prefix: left, name: right, fullPath: `${left}/${right}` };
+    }
+  }
+
+  // Fallback: fit basename <= 100 B and trim directory prefix <= 155 B on segment boundaries
+  const slashIdx = cleanPath.lastIndexOf('/');
+  const rawDir = slashIdx >= 0 ? cleanPath.slice(0, slashIdx) : '';
+  const rawBase = slashIdx >= 0 ? cleanPath.slice(slashIdx + 1) : cleanPath;
+  const name = fitFileNameWithExt(rawBase || 'file', 100);
+  if (!rawDir) {
+    return { prefix: '', name, fullPath: name };
+  }
+
+  const dirSegs = rawDir.split('/').filter(Boolean);
+  const kept = [];
+  for (let i = dirSegs.length - 1; i >= 0; i--) {
+    const candidate = [dirSegs[i], ...kept].join('/');
+    if (TEXT_ENCODER.encode(candidate).length <= 155) {
+      kept.unshift(dirSegs[i]);
+    } else {
+      break;
+    }
+  }
+  const prefix = kept.join('/');
+  return {
+    prefix,
+    name,
+    fullPath: prefix ? `${prefix}/${name}` : name
+  };
+}
+
+function writeAsciiField(buf, offset, maxLen, str) {
+  const bytes = TEXT_ENCODER.encode(str);
+  if (bytes.length > maxLen) {
+    throw new Error(`POSIX ustar field overflow (${bytes.length} > ${maxLen} bytes)`);
+  }
+  buf.set(bytes, offset);
+}
+
+function writeOctalField(buf, offset, width, value) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid negative or non-integer octal tar field: ${value}`);
+  }
+  const digits = width - 1;
+  const oct = value.toString(8);
+  if (oct.length > digits) {
+    throw new Error(`Value ${value} overflows ${digits}-digit octal tar field`);
+  }
+  const padded = oct.padStart(digits, '0');
+  for (let i = 0; i < digits; i++) {
+    buf[offset + i] = padded.charCodeAt(i);
+  }
+  buf[offset + digits] = 0;
+}
+
+export function packTar(files, options = {}) {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('packTar requires a non-empty array of { name, data } file entries');
+  }
+  const preserveOrder = Boolean(options.preserveOrder);
+  const usedLower = new Set();
+  const normalized = [];
+
+  for (let i = 0; i < files.length; i++) {
+    const entry = files[i];
+    if (!entry || typeof entry !== 'object') {
+      throw new Error(`Invalid tar file entry at index ${i}`);
+    }
+    const rawData = entry.data instanceof Uint8Array
+      ? entry.data
+      : entry.data instanceof ArrayBuffer
+        ? new Uint8Array(entry.data)
+        : ArrayBuffer.isView(entry.data)
+          ? new Uint8Array(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength)
+          : null;
+    if (!rawData) {
+      throw new Error(`Tar entry '${entry.name ?? i}' is missing binary Uint8Array data`);
+    }
+    if (rawData.byteLength > TAR_MAX_OCTAL_SIZE) {
+      throw new Error(`Tar entry '${entry.name ?? i}' exceeds POSIX ustar 8 GiB limit`);
+    }
+
+    const sanitized = sanitizeTarPath(entry.name || `file-${i + 1}`);
+    let split = splitUstarPath(sanitized);
+
+    if (usedLower.has(split.fullPath.toLowerCase())) {
+      const baseName = split.name;
+      let counter = 2;
+      while (true) {
+        const dedupName = fitFileNameWithExt(baseName, 100, `-${counter}`);
+        const fullPath = split.prefix ? `${split.prefix}/${dedupName}` : dedupName;
+        if (!usedLower.has(fullPath.toLowerCase())) {
+          split = { prefix: split.prefix, name: dedupName, fullPath };
+          break;
+        }
+        counter++;
+      }
+    }
+    usedLower.add(split.fullPath.toLowerCase());
+
+    const mtime =
+      Number.isInteger(entry.mtime) && entry.mtime >= 0 && entry.mtime <= TAR_MAX_OCTAL_SIZE
+        ? entry.mtime
+        : 0;
+
+    normalized.push({
+      prefix: split.prefix,
+      name: split.name,
+      fullPath: split.fullPath,
+      data: rawData,
+      mtime
+    });
+  }
+
+  if (!preserveOrder) {
+    normalized.sort((a, b) => (a.fullPath < b.fullPath ? -1 : a.fullPath > b.fullPath ? 1 : 0));
+  }
+
+  let totalLen = 1024; // 2 x 512 B zero EOF trailer blocks
+  for (let i = 0; i < normalized.length; i++) {
+    const paddedData = Math.ceil(normalized[i].data.byteLength / TAR_BLOCK_BYTES) * TAR_BLOCK_BYTES;
+    totalLen += TAR_BLOCK_BYTES + paddedData;
+  }
+
+  const out = new Uint8Array(totalLen);
+  let off = 0;
+
+  for (let i = 0; i < normalized.length; i++) {
+    const item = normalized[i];
+    const hdr = out.subarray(off, off + TAR_BLOCK_BYTES);
+
+    writeAsciiField(hdr, 0, 100, item.name);
+    writeOctalField(hdr, 100, 8, 0o644);
+    writeOctalField(hdr, 108, 8, 0);
+    writeOctalField(hdr, 116, 8, 0);
+    writeOctalField(hdr, 124, 12, item.data.byteLength);
+    writeOctalField(hdr, 136, 12, item.mtime);
+
+    // Checksum field filled with ASCII spaces (0x20) during checksum computation
+    for (let k = 148; k < 156; k++) hdr[k] = 0x20;
+
+    hdr[156] = 0x30; // '0' regular file
+    // POSIX ustar magic "ustar\0" + version "00"
+    hdr[257] = 0x75; // u
+    hdr[258] = 0x73; // s
+    hdr[259] = 0x74; // t
+    hdr[260] = 0x61; // a
+    hdr[261] = 0x72; // r
+    hdr[262] = 0x00;
+    hdr[263] = 0x30; // 0
+    hdr[264] = 0x30; // 0
+
+    writeOctalField(hdr, 329, 8, 0); // devmajor
+    writeOctalField(hdr, 337, 8, 0); // devminor
+    if (item.prefix) {
+      writeAsciiField(hdr, 345, 155, item.prefix);
+    }
+
+    let sum = 0;
+    for (let k = 0; k < TAR_BLOCK_BYTES; k++) sum += hdr[k];
+    const chkOct = sum.toString(8).padStart(6, '0');
+    for (let k = 0; k < 6; k++) hdr[148 + k] = chkOct.charCodeAt(k);
+    hdr[154] = 0x00;
+    hdr[155] = 0x20;
+
+    off += TAR_BLOCK_BYTES;
+    if (item.data.byteLength > 0) {
+      out.set(item.data, off);
+      off += Math.ceil(item.data.byteLength / TAR_BLOCK_BYTES) * TAR_BLOCK_BYTES;
+    }
+  }
+
+  return out;
+}
+
+function isZeroBlock(buf, off) {
+  for (let i = 0; i < TAR_BLOCK_BYTES; i++) {
+    if (buf[off + i] !== 0) return false;
+  }
+  return true;
+}
+
+function parseStrictOctal(buf, off, len, fieldName) {
+  let start = 0;
+  let end = len;
+  while (start < end && buf[off + start] === 0x20) start++;
+  while (end > start && (buf[off + end - 1] === 0x00 || buf[off + end - 1] === 0x20)) end--;
+  if (start === end) {
+    throw new Error(`Invalid tar ${fieldName}: empty octal field`);
+  }
+  let val = 0;
+  for (let i = start; i < end; i++) {
+    const b = buf[off + i];
+    if (b < 0x30 || b > 0x37) {
+      throw new Error(`Invalid tar ${fieldName}: non-octal byte 0x${b.toString(16)}`);
+    }
+    val = val * 8 + (b - 0x30);
+    if (!Number.isSafeInteger(val)) {
+      throw new Error(`Invalid tar ${fieldName}: integer overflow`);
+    }
+  }
+  return val;
+}
+
+function parseStrictTarString(buf, off, len, fieldName) {
+  let end = len;
+  for (let i = 0; i < len; i++) {
+    if (buf[off + i] === 0) {
+      end = i;
+      // Reject embedded NUL byte smuggling (non-zero bytes after first NUL)
+      for (let j = i + 1; j < len; j++) {
+        if (buf[off + j] !== 0) {
+          throw new Error(`Invalid tar ${fieldName}: embedded NUL byte detected`);
+        }
+      }
+      break;
+    }
+  }
+  if (end === 0) return '';
+  try {
+    return TEXT_DECODER_STRICT.decode(buf.subarray(off, off + end));
+  } catch {
+    throw new Error(`Invalid tar ${fieldName}: malformed UTF-8 sequence`);
+  }
+}
+
+export function unpackTar(tarBytes, options = {}) {
+  const bytes = tarBytes instanceof Uint8Array
+    ? tarBytes
+    : tarBytes instanceof ArrayBuffer
+      ? new Uint8Array(tarBytes)
+      : null;
+  if (!bytes || bytes.byteLength < 1024 || (bytes.byteLength % TAR_BLOCK_BYTES) !== 0) {
+    throw new Error('Invalid POSIX tar archive: length must be at least 1024 bytes and a multiple of 512');
+  }
+
+  const maxFiles = options.maxFiles ?? TAR_DEFAULT_MAX_FILES;
+  const maxTotalBytes = options.maxTotalBytes ?? TAR_DEFAULT_MAX_TOTAL_BYTES;
+  const maxFileBytes = options.maxFileBytes ?? TAR_DEFAULT_MAX_FILE_BYTES;
+
+  const files = [];
+  const seenLower = new Set();
+  let totalExtracted = 0;
+  let sawEof = false;
+  let off = 0;
+
+  while (off < bytes.byteLength) {
+    if (isZeroBlock(bytes, off)) {
+      // Every remaining byte after EOF zero block must also be zero
+      for (let k = off; k < bytes.byteLength; k++) {
+        if (bytes[k] !== 0) {
+          throw new Error('Invalid tar archive: non-zero trailing data after EOF block');
+        }
+      }
+      sawEof = true;
+      break;
+    }
+
+    const hdr = bytes.subarray(off, off + TAR_BLOCK_BYTES);
+
+    // Strictly require POSIX ustar\0 magic + version "00"
+    if (
+      hdr[257] !== 0x75 || hdr[258] !== 0x73 || hdr[259] !== 0x74 ||
+      hdr[260] !== 0x61 || hdr[261] !== 0x72 || hdr[262] !== 0x00 ||
+      hdr[263] !== 0x30 || hdr[264] !== 0x30
+    ) {
+      throw new Error('Invalid tar header: missing POSIX ustar magic');
+    }
+
+    // Strictly verify unsigned header checksum
+    const declaredSum = parseStrictOctal(hdr, 148, 8, 'checksum');
+    let computedSum = 0;
+    for (let k = 0; k < TAR_BLOCK_BYTES; k++) {
+      computedSum += (k >= 148 && k < 156) ? 0x20 : hdr[k];
+    }
+    if (computedSum !== declaredSum) {
+      throw new Error(`Invalid tar header checksum (expected ${computedSum}, got ${declaredSum})`);
+    }
+
+    // Strictly allow regular files ONLY ('0' or '\0'); reject symlinks, hardlinks, devices, FIFOs, dirs, PAX
+    const typeflag = hdr[156];
+    if (typeflag !== 0x30 && typeflag !== 0x00) {
+      throw new Error(`Rejected non-regular tar entry (typeflag 0x${typeflag.toString(16)})`);
+    }
+
+    const size = parseStrictOctal(hdr, 124, 12, 'size');
+    if (size < 0 || size > maxFileBytes) {
+      throw new Error(`Tar entry exceeds single-file safety cap (${size} > ${maxFileBytes} bytes)`);
+    }
+    if (files.length + 1 > maxFiles) {
+      throw new Error(`Tar archive exceeds maximum file count cap (${maxFiles} files)`);
+    }
+    if (totalExtracted + size > maxTotalBytes) {
+      throw new Error(`Tar archive exceeds total unpacked size cap (${maxTotalBytes} bytes)`);
+    }
+
+    const paddedSize = Math.ceil(size / TAR_BLOCK_BYTES) * TAR_BLOCK_BYTES;
+    if (off + TAR_BLOCK_BYTES + paddedSize > bytes.byteLength) {
+      throw new Error('Truncated tar archive: entry payload extends past end of buffer');
+    }
+
+    const namePart = parseStrictTarString(hdr, 0, 100, 'name');
+    const prefixPart = parseStrictTarString(hdr, 345, 155, 'prefix');
+    if (!namePart) {
+      throw new Error('Invalid tar entry: empty filename');
+    }
+    const fullPath = prefixPart ? `${prefixPart}/${namePart}` : namePart;
+
+    // Strict path traversal, absolute path, backslash, control-char, and Windows drive rejection
+    if (
+      fullPath.startsWith('/') ||
+      fullPath.startsWith('\\') ||
+      fullPath.includes('\\') ||
+      fullPath.includes('\0') ||
+      /[\x00-\x1f\x7f]/.test(fullPath) ||
+      /^[A-Za-z]:/.test(fullPath)
+    ) {
+      throw new Error(`Rejected unsafe tar path: '${fullPath}'`);
+    }
+    const segs = fullPath.split('/');
+    for (let s = 0; s < segs.length; s++) {
+      if (segs[s] === '' || segs[s] === '.' || segs[s] === '..') {
+        throw new Error(`Rejected path traversal segment in tar entry: '${fullPath}'`);
+      }
+    }
+
+    const lowerKey = fullPath.toLowerCase();
+    if (seenLower.has(lowerKey)) {
+      throw new Error(`Rejected duplicate tar entry path: '${fullPath}'`);
+    }
+    seenLower.add(lowerKey);
+
+    const dataStart = off + TAR_BLOCK_BYTES;
+    const data = bytes.slice(dataStart, dataStart + size);
+    files.push({ name: fullPath, size, data });
+    totalExtracted += size;
+    off = dataStart + paddedSize;
+  }
+
+  if (!sawEof) {
+    throw new Error('Invalid tar archive: missing EOF zero trailer block');
+  }
+
+  return files;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Archival Paper Key Formatter & Checksum-Verified Recovery Parser
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 8. 1-Line PIVAULT-SEED-V1 Paper Key & Legacy 480-Row Recovery Parser
+// ---------------------------------------------------------------------------
+
+const CROCKFORD_B32_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const CROCKFORD_B32_MAP = (() => {
+  const map = new Int8Array(128).fill(-1);
+  for (let i = 0; i < CROCKFORD_B32_ALPHABET.length; i++) {
+    map[CROCKFORD_B32_ALPHABET.charCodeAt(i)] = i;
+  }
+  // Crockford unambiguous transcription aliases
+  map['O'.charCodeAt(0)] = 0;
+  map['I'.charCodeAt(0)] = 1;
+  map['L'.charCodeAt(0)] = 1;
+  return map;
+})();
+
+function encodeCrockfordBase32(bytes) {
+  let out = '';
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    acc = (acc << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += CROCKFORD_B32_ALPHABET[(acc >>> bits) & 31];
+    }
+  }
+  if (bits > 0) {
+    out += CROCKFORD_B32_ALPHABET[(acc << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+function decodeCrockfordBase3232Bytes(rawPayload) {
+  const clean = String(rawPayload || '').toUpperCase().replace(/[\s-]+/g, '');
+  if (clean.length !== 52) {
+    throw new Error(`Expected 52 Crockford Base32 characters (13 groups of 4), got ${clean.length}`);
+  }
+  const out = new Uint8Array(32);
+  let acc = 0;
+  let bits = 0;
+  let outIdx = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const code = clean.charCodeAt(i);
+    const val = code < 128 ? CROCKFORD_B32_MAP[code] : -1;
+    if (val < 0) {
+      throw new Error(`Invalid Crockford Base32 character '${clean[i]}' at position ${i + 1}`);
+    }
+    acc = (acc << 5) | val;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      if (outIdx < 32) {
+        out[outIdx++] = (acc >>> bits) & 0xff;
+      }
+    }
+  }
+  // 52 * 5 = 260 bits = 256 bits + 4 zero padding bits; reject non-zero trailing bits
+  const remMask = (1 << bits) - 1;
+  if (outIdx !== 32 || (acc & remMask) !== 0) {
+    out.fill(0);
+    throw new Error('Invalid Crockford Base32 padding bits (check final group for a typo)');
+  }
+  return out;
+}
+
+export function formatSeedPaperKey(seed32, pubFingerprint = null) {
+  const seed = seed32 instanceof Uint8Array ? seed32 : new Uint8Array(seed32);
+  if (seed.length !== 32) {
+    throw new Error(`Invalid seed length for paper key: expected 32 bytes, got ${seed.length}`);
+  }
+  const rawB32 = encodeCrockfordBase32(seed); // 52 chars = 13 x 4
+  const groups = [];
+  for (let i = 0; i < rawB32.length; i += 4) {
+    groups.push(rawB32.slice(i, i + 4));
+  }
+  const grouped = groups.join('-');
+  const seedSha3_256 = bytesToHex(sha3_256(seed));
+  const checksum = seedSha3_256.slice(0, 4).toUpperCase();
+  const line = `PIVAULT-SEED-V1  ${grouped}  [${checksum}]`;
+  return {
+    line,
+    grouped,
+    checksum,
+    seedSha3_256,
+    fingerprint: pubFingerprint || null
+  };
+}
+
+export function parseSeedPaperKey(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: ['Paste your 1-line PIVAULT-SEED-V1 paper key to restore both .pub and .sec keys.'],
+      failingRows: [],
+      rowsChecked: 0,
+      checksumsVerified: 0
+    };
+  }
+
+  const lines = rawText.replace(/\r\n?/g, '\n').split('\n');
+  let seedLine = null;
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (/^PIVAULT-SEED-V1\b/i.test(trimmed)) {
+      seedLine = trimmed;
+      break;
+    }
+  }
+  if (!seedLine) {
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: ['Missing PIVAULT-SEED-V1 prefix.'],
+      failingRows: [],
+      rowsChecked: 0,
+      checksumsVerified: 0
+    };
+  }
+
+  let body = seedLine.replace(/^PIVAULT-SEED-V1\s*/i, '').trim();
+  let tag = null;
+  const tagMatch = /\[\s*([0-9a-fA-F]{4})\s*\]\s*$/.exec(body);
+  if (tagMatch) {
+    tag = tagMatch[1].toUpperCase();
+    body = body.slice(0, tagMatch.index).trim();
+  } else if (/\[[^\]]*\]\s*$/.test(body)) {
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: ['Malformed [XXXX] checksum tag (expected 4 hexadecimal characters).'],
+      failingRows: [1],
+      rowsChecked: 1,
+      checksumsVerified: 0
+    };
+  }
+
+  let seed;
+  try {
+    seed = decodeCrockfordBase3232Bytes(body);
+  } catch (err) {
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: [`Seed decode failed: ${err.message}`],
+      failingRows: [1],
+      rowsChecked: 1,
+      checksumsVerified: 0
+    };
+  }
+
+  const computedTag = bytesToHex(sha3_256(seed)).slice(0, 4).toUpperCase();
+  if (tag !== null && tag !== computedTag) {
+    seed.fill(0);
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: [`Seed checksum mismatch (expected [${computedTag}], got [${tag}]). Check the 13 four-character groups for a typo.`],
+      failingRows: [1],
+      rowsChecked: 1,
+      checksumsVerified: 0
+    };
+  }
+
+  const kp = pivaultKeyGenFromSeed(seed);
+  const secSha3_256 = bytesToHex(sha3_256(kp.secFile));
+
+  // Optional pasted Recipient SHA3-256 or Secret File SHA3-256 verification lines
+  const fpMatch = /recipient(?:\s+key)?(?:\s+fingerprint)?\s+sha3[-_\s]*256\s*[:=]?\s*([0-9a-fA-F]{64})\b/i.exec(rawText);
+  const secShaMatch = /secret\s+file\s+sha3[-_\s]*256\s*[:=]?\s*([0-9a-fA-F]{64})\b/i.exec(rawText);
+
+  if (fpMatch && fpMatch[1].toLowerCase() !== kp.fingerprint) {
+    seed.fill(0);
+    kp.secFile.fill(0);
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: [
+        `Recipient SHA3-256 mismatch (derived ${kp.fingerprint.slice(0, 16)}..., expected ${fpMatch[1].slice(0, 16).toLowerCase()}...).`
+      ],
+      failingRows: [1],
+      rowsChecked: 1,
+      checksumsVerified: tag !== null ? 1 : 0
+    };
+  }
+
+  if (secShaMatch && secShaMatch[1].toLowerCase() !== secSha3_256) {
+    seed.fill(0);
+    kp.secFile.fill(0);
+    return {
+      ok: false,
+      mode: 'seed-v1',
+      errors: [
+        `Secret File SHA3-256 mismatch (derived ${secSha3_256.slice(0, 16)}..., expected ${secShaMatch[1].slice(0, 16).toLowerCase()}...).`
+      ],
+      failingRows: [1],
+      rowsChecked: 1,
+      checksumsVerified: tag !== null ? 1 : 0
+    };
+  }
+
+  return {
+    ok: true,
+    mode: 'seed-v1',
+    seed,
+    pubBytes: kp.pubFile,
+    secBytes: kp.secFile,
+    secSha3_256,
+    fingerprint: kp.fingerprint,
+    rowsChecked: 1,
+    checksumsVerified: tag !== null ? 1 : 0,
+    expectedFingerprintMatched: Boolean(fpMatch),
+    expectedSha3Matched: Boolean(secShaMatch)
+  };
+}
+
+function bytesToStdBase64(bytes) {
+  let out = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const chunk = bytes.subarray(i, Math.min(i + step, bytes.length));
+    let bin = '';
+    for (let j = 0; j < chunk.length; j++) bin += String.fromCharCode(chunk[j]);
+    out += btoa(bin);
+  }
+  return out;
+}
+
+function stdBase64ToBytes(b64) {
+  const clean = b64.replace(/\s+/g, '');
+  if (clean.length === 0 || (clean.length % 4) !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
+    throw new Error('Invalid Base64 encoding');
+  }
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function formatPaperKeyRows(secBytes) {
+  const bytes = secBytes instanceof Uint8Array ? secBytes : new Uint8Array(secBytes);
+  const parsed = pivaultParseSec(bytes);
+  const secSha3_256 = bytesToHex(sha3_256(bytes));
+  const b64 = bytesToStdBase64(bytes);
+  const lineWidth = 48;
+  const rows = [];
+
+  for (let i = 0, rowIdx = 1; i < b64.length; i += lineWidth, rowIdx++) {
+    const chunk = b64.slice(i, i + lineWidth);
+    const rowHash = bytesToHex(sha3_256(asciiBytes(chunk))).slice(0, 4).toUpperCase();
+    const num = String(rowIdx).padStart(3, '0');
+    rows.push(`${num}  ${chunk}  [${rowHash}]`);
+  }
+
+  return {
+    rows,
+    text: rows.join('\n'),
+    rowCount: rows.length,
+    secSha3_256,
+    fingerprint: parsed.fingerprint
+  };
+}
+
+export function parsePaperKeyText(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return {
+      ok: false,
+      mode: 'empty',
+      errors: ['Paste your 1-line PIVAULT-SEED-V1 seed, legacy 480-row paper key, or raw Base64 to restore your .sec key.'],
+      failingRows: [],
+      rowsChecked: 0
+    };
+  }
+
+  if (/^\s*PIVAULT-SEED-V1\b/im.test(rawText)) {
+    return parseSeedPaperKey(rawText);
+  }
+
+  const rawLines = rawText.replace(/\r\n?/g, '\n').split('\n');
+  let expectedSecSha3 = null;
+  const parsedRows = [];
+  const errors = [];
+  const failingRowSet = new Set();
+
+  // Optional Secret File SHA3-256 verification line anywhere in the pasted text
+  const shaMatch = /(?:secret\s+file\s+)?sha3[-_\s]*256\s*[:=]?\s*([0-9a-fA-F]{64})\b/i.exec(rawText);
+  if (shaMatch) {
+    expectedSecSha3 = shaMatch[1].toLowerCase();
+  }
+
+  // Match numbered rows like: "001  UElWU0VD...  [A1B2]" or legacy "001  UElWU0VD..."
+  const numberedRowRe = /^\s*(\d{1,4})\s+([^\s\[\]]+)(?:\s+\[([^\]]+)\])?\s*$/;
+
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const line = rawLines[idx].trim();
+    if (!line) continue;
+    const m = numberedRowRe.exec(line);
+    if (m) {
+      const rowNum = Number.parseInt(m[1], 10);
+      const b64Chunk = m[2];
+      const tag = m[3] ? m[3].toUpperCase() : null;
+      parsedRows.push({ rowNum, b64Chunk, tag, lineNo: idx + 1 });
+    }
+  }
+
+  let mode = 'numbered';
+  let combinedB64 = '';
+  let checksumsVerified = 0;
+
+  if (parsedRows.length > 0) {
+    // Verify row numbering, Base64 alphabet, and per-row or legacy 8-row block [XXXX] checksums
+    const seenRowNums = new Set();
+    let pendingGroup = [];
+
+    for (let i = 0; i < parsedRows.length; i++) {
+      const r = parsedRows[i];
+      const rowLabel = String(r.rowNum).padStart(3, '0');
+      if (seenRowNums.has(r.rowNum)) {
+        errors.push(`Row ${rowLabel}: duplicate row number.`);
+        failingRowSet.add(r.rowNum);
+      } else {
+        seenRowNums.add(r.rowNum);
+      }
+
+      if (i > 0 && r.rowNum !== parsedRows[i - 1].rowNum + 1) {
+        const expectedNum = parsedRows[i - 1].rowNum + 1;
+        errors.push(`Row sequence gap before row ${rowLabel} (expected row ${String(expectedNum).padStart(3, '0')}).`);
+        failingRowSet.add(r.rowNum);
+      }
+
+      if (!/^[A-Za-z0-9+/=]+$/.test(r.b64Chunk)) {
+        errors.push(`Row ${rowLabel}: contains invalid Base64 characters.`);
+        failingRowSet.add(r.rowNum);
+      }
+
+      pendingGroup.push(r);
+
+      if (r.tag !== null) {
+        if (pendingGroup.length === 1) {
+          const computed = bytesToHex(sha3_256(asciiBytes(r.b64Chunk))).slice(0, 4).toUpperCase();
+          if (computed !== r.tag) {
+            errors.push(`Row ${rowLabel}: checksum mismatch (expected [${computed}], got [${r.tag}]).`);
+            failingRowSet.add(r.rowNum);
+          } else {
+            checksumsVerified++;
+          }
+        } else {
+          // Legacy 8-row block checksum compatibility
+          const blockStr = pendingGroup.map((x) => x.b64Chunk).join('');
+          const computed = bytesToHex(sha3_256(asciiBytes(blockStr))).slice(0, 4).toUpperCase();
+          if (computed !== r.tag) {
+            const firstLabel = String(pendingGroup[0].rowNum).padStart(3, '0');
+            errors.push(
+              `Rows ${firstLabel}-${rowLabel}: 8-row block checksum mismatch (expected [${computed}], got [${r.tag}]).`
+            );
+            for (const x of pendingGroup) failingRowSet.add(x.rowNum);
+          } else {
+            checksumsVerified++;
+          }
+        }
+        pendingGroup = [];
+      }
+    }
+
+    if (parsedRows[0].rowNum !== 1) {
+      errors.push(`Rows should begin at 001 (first pasted row is ${String(parsedRows[0].rowNum).padStart(3, '0')}).`);
+      failingRowSet.add(parsedRows[0].rowNum);
+    }
+
+    if (errors.length > 0) {
+      return {
+        ok: false,
+        mode,
+        errors,
+        failingRows: Array.from(failingRowSet).sort((a, b) => a - b),
+        rowsChecked: parsedRows.length,
+        checksumsVerified
+      };
+    }
+
+    combinedB64 = parsedRows.map((r) => r.b64Chunk).join('');
+  } else {
+    // Raw Base64 fallback (ignoring any optional SHA3-256 verification line)
+    mode = 'raw-base64';
+    const filteredLines = rawLines.filter((l) => !/(?:secret\s+file\s+)?sha3[-_\s]*256/i.test(l));
+    combinedB64 = filteredLines.join('').replace(/\s+/g, '');
+  }
+
+  let secBytes;
+  try {
+    secBytes = stdBase64ToBytes(combinedB64);
+  } catch (err) {
+    return {
+      ok: false,
+      mode,
+      errors: [`Base64 decode failed: ${err.message}`],
+      failingRows: [],
+      rowsChecked: parsedRows.length,
+      checksumsVerified
+    };
+  }
+
+  if (secBytes.byteLength !== PIVAULT_CONSTANTS.SEC_FILE_BYTES) {
+    const gotLen = secBytes.byteLength;
+    secBytes.fill(0);
+    return {
+      ok: false,
+      mode,
+      errors: [
+        `Incomplete or oversized key: decoded ${gotLen.toLocaleString()} B (expected exactly ${PIVAULT_CONSTANTS.SEC_FILE_BYTES.toLocaleString()} B across 480 rows).`
+      ],
+      failingRows: [],
+      rowsChecked: parsedRows.length,
+      checksumsVerified
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = pivaultParseSec(secBytes);
+  } catch (err) {
+    secBytes.fill(0);
+    return {
+      ok: false,
+      mode,
+      errors: [`Invalid .sec binary structure: ${err.message}`],
+      failingRows: [],
+      rowsChecked: parsedRows.length,
+      checksumsVerified
+    };
+  }
+
+  const secSha3_256 = bytesToHex(sha3_256(secBytes));
+  if (expectedSecSha3 && secSha3_256 !== expectedSecSha3) {
+    secBytes.fill(0);
+    return {
+      ok: false,
+      mode,
+      errors: [
+        `Secret File SHA3-256 mismatch (computed ${secSha3_256.slice(0, 16)}..., expected ${expectedSecSha3.slice(0, 16)}...).`
+      ],
+      failingRows: [],
+      rowsChecked: parsedRows.length,
+      checksumsVerified
+    };
+  }
+
+  return {
+    ok: true,
+    mode,
+    secBytes,
+    secSha3_256,
+    fingerprint: parsed.fingerprint,
+    rowsChecked: parsedRows.length,
+    checksumsVerified,
+    expectedSha3Matched: Boolean(expectedSecSha3)
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 9. Optional Passphrase Wrapping for .sec Keys (PIVSENC1: PBKDF2-SHA256 + AES-256-GCM)
+//    Format: "PIVSENC1" (8 B) || salt (16 B) || iv (12 B) || uint32BE iters (4 B) || AES-256-GCM(key, iv, sec, aad=header40)
+// ---------------------------------------------------------------------------
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]);
+
+function sha256PureJs(msg) {
+  const len = msg.length;
+  const totalLen = ((len + 9 + 63) >>> 6) << 6;
+  const buf = new Uint8Array(totalLen);
+  buf.set(msg, 0);
+  buf[len] = 0x80;
+  const bitLenHi = Math.floor((len * 8) / 4294967296);
+  const bitLenLo = (len * 8) >>> 0;
+  writeU32BE(buf, totalLen - 8, bitLenHi);
+  writeU32BE(buf, totalLen - 4, bitLenLo);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < totalLen; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = readU32BE(buf, off + (i << 2));
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+
+  const out = new Uint8Array(32);
+  writeU32BE(out, 0, h0); writeU32BE(out, 4, h1); writeU32BE(out, 8, h2); writeU32BE(out, 12, h3);
+  writeU32BE(out, 16, h4); writeU32BE(out, 20, h5); writeU32BE(out, 24, h6); writeU32BE(out, 28, h7);
+  return out;
+}
+
+function hmacSha256PureJs(keyBytes, msg) {
+  const keyBlock = new Uint8Array(64);
+  if (keyBytes.length > 64) {
+    keyBlock.set(sha256PureJs(keyBytes), 0);
+  } else {
+    keyBlock.set(keyBytes, 0);
+  }
+  const inner = new Uint8Array(64 + msg.length);
+  const outer = new Uint8Array(64 + 32);
+  for (let i = 0; i < 64; i++) {
+    inner[i] = keyBlock[i] ^ 0x36;
+    outer[i] = keyBlock[i] ^ 0x5c;
+  }
+  inner.set(msg, 64);
+  outer.set(sha256PureJs(inner), 64);
+  const mac = sha256PureJs(outer);
+  keyBlock.fill(0);
+  inner.fill(0);
+  outer.fill(0);
+  return mac;
+}
+
+function pbkdf2Sha256PureJs(passBytes, salt, iterations) {
+  const saltBlock = new Uint8Array(salt.length + 4);
+  saltBlock.set(salt, 0);
+  writeU32BE(saltBlock, salt.length, 1);
+  let u = hmacSha256PureJs(passBytes, saltBlock);
+  const t = new Uint8Array(u);
+  for (let iter = 2; iter <= iterations; iter++) {
+    u = hmacSha256PureJs(passBytes, u);
+    for (let i = 0; i < 32; i++) t[i] ^= u[i];
+  }
+  saltBlock.fill(0);
+  u.fill(0);
+  return t;
+}
+
+async function derivePassphraseKey32(passphrase, salt, iterations, forcePureJs = false) {
+  const passBytes = TEXT_ENCODER.encode(passphrase);
+  const subtle = !forcePureJs && globalThis.crypto && globalThis.crypto.subtle;
+  try {
+    if (subtle) {
+      const baseKey = await subtle.importKey(
+        'raw',
+        passBytes,
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits']
+      );
+      const bits = await subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+        baseKey,
+        256
+      );
+      return { key32: new Uint8Array(bits), isFallback: false };
+    }
+    return { key32: pbkdf2Sha256PureJs(passBytes, salt, iterations), isFallback: true };
+  } finally {
+    passBytes.fill(0);
+  }
+}
+
+export function isPassphraseWrappedSec(bytes) {
+  const C = PIVAULT_CONSTANTS;
+  if (!(bytes instanceof Uint8Array)) {
+    if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
+    else return false;
+  }
+  return bytes.byteLength >= C.SEC_ENC_HDR_BYTES + C.TAG_BYTES &&
+    ctMemEq(bytes.subarray(0, 8), PIV_SEC_ENC_MAGIC_BYTES);
+}
+
+export async function wrapSecWithPassphrase(secBytes, passphrase, options = {}) {
+  const C = PIVAULT_CONSTANTS;
+  const rawSec = secBytes instanceof Uint8Array ? secBytes : new Uint8Array(secBytes);
+  const parsed = pivaultParseSec(rawSec);
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new Error('Passphrase must be a non-empty string');
+  }
+  const iterations = options.iterations ?? C.SEC_ENC_PBKDF2_ITERS;
+  if (
+    !Number.isSafeInteger(iterations) ||
+    iterations < C.SEC_ENC_MIN_ITERS ||
+    iterations > C.SEC_ENC_MAX_ITERS
+  ) {
+    throw new Error(`Invalid PBKDF2 iteration count: ${iterations} (must be ${C.SEC_ENC_MIN_ITERS}..${C.SEC_ENC_MAX_ITERS})`);
+  }
+  const forcePureJs = Boolean(options.forcePureJs);
+
+  const salt = randomBytes(C.SEC_ENC_SALT_BYTES);
+  const iv = randomBytes(C.SEC_ENC_IV_BYTES);
+  const header40 = new Uint8Array(C.SEC_ENC_HDR_BYTES);
+  header40.set(PIV_SEC_ENC_MAGIC_BYTES, 0);
+  header40.set(salt, 8);
+  header40.set(iv, 24);
+  writeU32BE(header40, 36, iterations);
+
+  const { key32, isFallback: kdfFallback } = await derivePassphraseKey32(passphrase, salt, iterations, forcePureJs);
+  try {
+    const aead = await createAes256GcmContext(key32, forcePureJs);
+    const ctWithTag = await aead.encryptChunk(iv, header40, rawSec);
+    const wrappedBytes = concatBytes(header40, ctWithTag);
+    return {
+      wrappedBytes,
+      iterations,
+      fingerprint: parsed.fingerprint,
+      backend: kdfFallback || aead.isFallback
+        ? 'Pure-JS PBKDF2-SHA256 + AES-256-GCM (non-constant-time offline fallback)'
+        : 'WebCrypto PBKDF2-SHA256 + AES-256-GCM',
+      isFallback: Boolean(kdfFallback || aead.isFallback)
+    };
+  } finally {
+    key32.fill(0);
+  }
+}
+
+export async function unwrapSecWithPassphrase(wrappedBytes, passphrase, options = {}) {
+  const C = PIVAULT_CONSTANTS;
+  const raw = wrappedBytes instanceof Uint8Array ? wrappedBytes : new Uint8Array(wrappedBytes);
+  if (!isPassphraseWrappedSec(raw)) {
+    throw new Error('Not a valid passphrase-protected .sec key (expected PIVSENC1 header)');
+  }
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new Error('Enter the passphrase to unlock this encrypted .sec key');
+  }
+
+  const header40 = raw.subarray(0, C.SEC_ENC_HDR_BYTES);
+  const salt = raw.subarray(8, 24);
+  const iv = raw.subarray(24, 36);
+  const iterations = readU32BE(raw, 36);
+  if (iterations < C.SEC_ENC_MIN_ITERS || iterations > C.SEC_ENC_MAX_ITERS) {
+    throw new Error(`Unsupported PBKDF2 iteration count in PIVSENC1 header (${iterations})`);
+  }
+  const ctWithTag = raw.subarray(C.SEC_ENC_HDR_BYTES);
+  if (ctWithTag.byteLength !== C.SEC_FILE_BYTES + C.TAG_BYTES) {
+    throw new Error('Invalid encrypted .sec payload length');
+  }
+
+  const forcePureJs = Boolean(options.forcePureJs);
+  const { key32, isFallback: kdfFallback } = await derivePassphraseKey32(passphrase, salt, iterations, forcePureJs);
+  let secBytes = null;
+  try {
+    const aead = await createAes256GcmContext(key32, forcePureJs);
+    try {
+      secBytes = await aead.decryptChunk(iv, header40, ctWithTag);
+    } catch {
+      throw new Error('Incorrect passphrase or corrupted encrypted .sec file');
+    }
+    const parsed = pivaultParseSec(secBytes);
+    return {
+      secBytes,
+      parsed,
+      fingerprint: parsed.fingerprint,
+      iterations,
+      backend: kdfFallback || aead.isFallback
+        ? 'Pure-JS PBKDF2-SHA256 + AES-256-GCM (non-constant-time offline fallback)'
+        : 'WebCrypto PBKDF2-SHA256 + AES-256-GCM',
+      isFallback: Boolean(kdfFallback || aead.isFallback)
+    };
+  } catch (err) {
+    if (secBytes) secBytes.fill(0);
+    throw err;
+  } finally {
+    key32.fill(0);
+  }
 }

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://brave.new/sitemap.xml
+# AI agent discovery: https://brave.new/llms.txt

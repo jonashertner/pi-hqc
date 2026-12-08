@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta name="description" content="brave.new+ zero-knowledge encrypted links, 100 GB zero-knowledge ciphertext storage (Cloudflare R2 WEUR), Teams & AI Agents, and Enterprise formal verification. Zero accounts, zero passwords, client-pre-hashed tokens.">
+  <link rel="canonical" href="https://brave.new/plus">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080809" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="brave.new">
+  <meta property="og:url" content="https://brave.new/plus">
+  <meta property="og:title" content="brave.new+ | Zero-knowledge links & ciphertext vault">
+  <meta property="og:description" content="Zero accounts, zero passwords. Upgrade brave.new with 100 MiB zero-knowledge links, atomic burn-after-reading, 100 GB ciphertext storage (Cloudflare R2 WEUR), Teams, and Enterprise formal verification.">
+  <meta property="og:image" content="https://brave.new/og.png">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0b0b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='20' fill='%23ffffff'%3E%CF%80%3C/text%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <title>brave.new+ | Zero-knowledge links &amp; commercial plans</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/plus.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#plans">Skip to plans</a>
+  <div id="sr-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/">brave.new</a>
+
+      <div class="masthead-right">
+        <a class="offline-pill plus-nav-pill" href="/">
+          <span class="jade-dot" aria-hidden="true"></span>
+          <span>Local locker</span>
+        </a>
+        <a class="nav-quiet-link" href="https://github.com/jonashertner/pi-hqc" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" class="theme-toggle" id="theme-toggle" data-theme="day" aria-label="Switch between light and dark appearance">
+          <svg class="theme-glyph" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.25"></circle>
+            <path d="M7 1.5 A5.5 5.5 0 0 1 7 12.5 Z" fill="currentColor"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="plus-hero">
+      <div class="container">
+        <div class="plus-hero-inner">
+          <div class="plus-eyebrow">
+            <span class="jade-dot" aria-hidden="true"></span>
+            <span class="plus-eyebrow-text">
+              <span class="nowrap-token">Accountless billing</span>
+              <span class="meta-dot" aria-hidden="true">&middot;</span>
+              <span class="nowrap-token">Zero accounts</span>
+              <span class="meta-dot meta-dot-second" aria-hidden="true">&middot;</span>
+              <span class="nowrap-token">Zero passwords</span>
+            </span>
+          </div>
+          <h1 class="hero-title">brave.new+</h1>
+          <p class="hero-aside hero-aside-static">Zero accounts. Client-encrypted links.</p>
+          <p class="hero-lead">
+            Add 88-character encrypted links (<code class="nowrap-token">brave.new/s/...#k=...</code>) and <span class="nowrap-token">100&nbsp;GB</span> zero-knowledge
+            ciphertext storage (Cloudflare R2, Western Europe / WEUR) on top of the free local triple-hybrid engine.
+            Only the <code class="nowrap-token">SHA-256</code> hash of your subscription token goes to Stripe; your browser sends
+            the bearer token over TLS to <code>brave.new</code> to authorize uploads and billing (separate from file-decryption keys, which never leave your device).
+          </p>
+          <div id="checkout-return-banner" class="notice hidden" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="plus-plans-section" id="plans" aria-labelledby="plans-heading">
+      <div class="container">
+        <h2 id="plans-heading" class="sr-only">Consumer, Teams, and Enterprise plans</h2>
+
+        <div class="plus-free-strip">
+          <div class="plus-free-copy">
+            <span class="plus-free-badge">Free &middot; $0 forever</span>
+            <span class="plus-free-text">
+              Pure local browser lock/unlock, <code class="nowrap-token">brave-new-offline.html</code>, open <code class="nowrap-token">pi-vault</code> C11 CLI,
+              local <code class="nowrap-token">pivault-mcp</code> server, and anonymous <span class="nowrap-token"><code>5&nbsp;MiB</code>&nbsp;/&nbsp;<code>24h</code></span> <span class="nowrap-token">trial&nbsp;links.</span>
+            </span>
+          </div>
+          <div class="plus-free-links">
+            <a href="/">Open local locker</a>
+            <a href="/brave-new-offline.html" download="brave-new-offline.html">Offline app</a>
+          </div>
+        </div>
+
+        <div class="plus-tiers-grid">
+          <div class="bezel-tray plus-tier-tray plus-tier-featured">
+            <article class="bezel-card plus-tier-card" aria-labelledby="tier-personal-title">
+              <div class="plus-tier-top">
+                <span class="plus-tier-kicker" id="tier-personal-title">brave.new+ Personal</span>
+                <span class="sealed-badge" id="personal-savings-badge">Zero accounts</span>
+              </div>
+
+              <div class="seg-switch plus-billing-switch" id="personal-billing-switch" data-active="monthly" role="tablist" aria-label="Personal billing interval">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-interval="monthly" id="tab-monthly">
+                  Monthly
+                </button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-interval="yearly" id="tab-yearly">
+                  Yearly
+                </button>
+              </div>
+
+              <div class="plus-price-block">
+                <div class="plus-price-row">
+                  <span class="plus-price-figure" id="personal-price-figure">$9</span>
+                  <span class="plus-price-unit" id="personal-price-unit">/ month</span>
+                </div>
+                <p class="plus-price-sub" id="personal-price-sub">Or $90 / year (2 months free). Cancel anytime.</p>
+              </div>
+
+              <ul class="plus-feature-list">
+                <li><strong>100 MiB</strong> encrypted links (<code>brave.new/s/...#k=...</code>)</li>
+                <li>Atomic burn-after-reading or custom expiry up to <strong>10 years</strong></li>
+                <li>Up to <strong>25</strong> downloads per encrypted link</li>
+                <li><strong>100 GB</strong> zero-knowledge ciphertext storage (Cloudflare R2, Western Europe / WEUR)</li>
+                <li>Zero user accounts or passwords stored in <code>brave.new</code></li>
+              </ul>
+
+              <div class="plus-tier-foot">
+                <button type="button" class="btn btn-solid btn-pill plus-tier-cta" id="btn-select-personal">
+                  Continue to Stripe
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div class="bezel-tray plus-tier-tray">
+            <article class="bezel-card plus-tier-card" aria-labelledby="tier-teams-title">
+              <div class="plus-tier-top">
+                <span class="plus-tier-kicker" id="tier-teams-title">brave.new Teams &amp; AI Agents</span>
+                <span class="plus-mono-tag">2..100 seats</span>
+              </div>
+
+              <div class="plus-price-block">
+                <div class="plus-price-row">
+                  <span class="plus-price-figure">$29</span>
+                  <span class="plus-price-unit">/ seat / month</span>
+                </div>
+                <p class="plus-price-sub" id="teams-total-line">Total: $58 / month for 2 seats</p>
+              </div>
+
+              <div class="seat-stepper-wrap">
+                <label class="seat-stepper-label" for="teams-seats-input">Seats</label>
+                <div class="seat-stepper" role="group" aria-label="Select number of team seats">
+                  <button type="button" class="stepper-btn" id="btn-seats-dec" aria-label="Decrease seats">&minus;</button>
+                  <input type="number" class="stepper-input" id="teams-seats-input" min="2" max="100" step="1" value="2" inputmode="numeric">
+                  <button type="button" class="stepper-btn" id="btn-seats-inc" aria-label="Increase seats">+</button>
+                </div>
+              </div>
+
+              <ul class="plus-feature-list">
+                <li>Shared team drop-links (<strong>100 MiB</strong>, up to <strong>10 years</strong>)</li>
+                <li>Up to <strong>100</strong> downloads per encrypted link</li>
+                <li>Policy &amp; retention controls across shared drops</li>
+                <li><code>pivault-mcp</code> CLI &amp; AI agent automation tokens</li>
+                <li>Centralized Stripe Billing Portal for seat management</li>
+              </ul>
+
+              <div class="plus-tier-foot">
+                <button type="button" class="btn btn-outline btn-pill plus-tier-cta" id="btn-select-teams">
+                  Continue to Stripe
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div class="bezel-tray plus-tier-tray">
+            <article class="bezel-card plus-tier-card" aria-labelledby="tier-enterprise-title">
+              <div class="plus-tier-top">
+                <span class="plus-tier-kicker" id="tier-enterprise-title">brave.new Enterprise</span>
+                <span class="plus-mono-tag">Inbound</span>
+              </div>
+
+              <div class="plus-price-block">
+                <div class="plus-price-row">
+                  <span class="plus-price-figure">Inbound</span>
+                </div>
+                <p class="plus-price-sub">$150k - $500k fixed-scope engagements</p>
+              </div>
+
+              <ul class="plus-feature-list">
+                <li>Bespoke <strong>Lean 4.36.0</strong> formal verification proofs</li>
+                <li>zkVM &amp; post-quantum migration security audits</li>
+                <li>Regulated <strong>FIPS / HSM</strong> custom cryptographic builds</li>
+                <li>Direct architecture review and protocol hardening</li>
+                <li>Plain email intake: zero third-party sales trackers</li>
+              </ul>
+
+              <div class="plus-tier-foot">
+                <a class="btn btn-outline btn-pill plus-tier-cta" href="mailto:jonashertner@pm.me?subject=brave.new%20Enterprise%20Inquiry">
+                  Contact jonashertner@pm.me
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="plus-stage-section hidden" id="checkout-stage" aria-labelledby="checkout-stage-heading">
+      <div class="container">
+        <div class="bezel-tray">
+          <div class="bezel-card plus-stage-card">
+            <div class="plus-stage-head">
+              <div>
+                <div class="plus-step-kicker">Step 1 of 2 &middot; Local Token Generation</div>
+                <h2 class="plus-stage-title" id="checkout-stage-heading">Save Your Private Access Token</h2>
+              </div>
+              <span class="sealed-badge" id="checkout-plan-badge">brave.new+ Personal</span>
+            </div>
+
+            <p class="plus-stage-lead">
+              Your browser just generated a fresh 256-bit access token locally using <code>crypto.getRandomValues</code>.
+              Only the <code>SHA-256</code> hash of your subscription token goes to Stripe; your browser sends the bearer
+              token over TLS to <code>brave.new</code> to authorize uploads and billing (separate from file-decryption
+              keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes
+              your IP on upload.
+            </p>
+
+            <div class="token-vault-box">
+              <div class="token-vault-top">
+                <span class="token-vault-label">Private Access Token (256-bit CSPRNG)</span>
+                <button type="button" class="whisper-link plus-inline-whisper" id="btn-regen-token">Generate fresh token</button>
+              </div>
+              <code class="token-vault-val" id="generated-token-val" tabindex="0"></code>
+              <div class="token-vault-actions">
+                <button type="button" class="copy-pill" id="btn-copy-token">Copy token</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-download-token">Download .txt key</button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-print-token">Print token</button>
+              </div>
+            </div>
+
+            <div class="lock-receipt" aria-label="Checkout transmission receipt">
+              <div class="lock-receipt-row">
+                <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>Sent to /api/v1/checkout/session &amp; Stripe</span>
+                <span class="lock-receipt-detail plus-hash-detail" id="generated-hash-val"></span>
+              </div>
+              <div class="lock-receipt-row">
+                <span class="lock-receipt-name"><span class="jade-dot" aria-hidden="true"></span>Sent over TLS to brave.new on upload/billing</span>
+                <span class="lock-receipt-detail">Raw bn_pro_... bearer token (hashed in KV; never sent to Stripe)</span>
+              </div>
+              <div class="lock-receipt-row">
+                <span class="lock-receipt-name"><span class="neutral-dot" aria-hidden="true"></span>Selected plan</span>
+                <span class="lock-receipt-detail" id="checkout-summary-val"></span>
+              </div>
+            </div>
+
+            <div class="plus-warning-box">
+              <strong>No password resets by design.</strong> Because <code>brave.new</code> stores only the
+              <code>SHA-256</code> hash of your token, a lost token cannot be recovered by support. Keep a copy
+              in your password manager or printed safe sheet; active tokens can be rotated anytime below, and
+              billing can always be managed via Stripe.
+            </div>
+
+            <div class="plus-checks">
+              <label class="check-row">
+                <input type="checkbox" id="chk-session-remember">
+                <span>Optional: hold token in this tab's <code>sessionStorage</code> so <code>/plus</code> can verify it immediately when Stripe redirects back</span>
+              </label>
+              <label class="check-row check-row-required">
+                <input type="checkbox" id="chk-saved-token">
+                <span><strong>I saved my private token</strong> and understand <code>brave.new</code> stores only its <code>SHA-256</code> hash</span>
+              </label>
+            </div>
+
+            <div class="plus-stage-actions">
+              <button type="button" class="btn btn-solid btn-pill" id="btn-open-stripe" disabled>
+                Open Stripe Checkout
+              </button>
+              <button type="button" class="whisper-link" id="btn-checkout-cancel">Cancel and change plan</button>
+            </div>
+
+            <div id="checkout-notice" class="notice hidden" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="subscriber-section" aria-labelledby="subscriber-heading">
+      <div class="container">
+        <div class="bezel-tray">
+          <div class="bezel-card plus-stage-card">
+            <div class="plus-stage-head">
+              <div>
+                <div class="plus-step-kicker">Existing Subscriber &amp; Post-Checkout</div>
+                <h2 class="plus-stage-title" id="subscriber-heading">Activate / Verify Token</h2>
+              </div>
+              <span class="plus-mono-tag">Bearer Auth &middot; SHA-256 KV</span>
+            </div>
+
+            <p class="plus-stage-lead">
+              Paste your private <code>bn_pro_...</code> token to verify active limits, launch the Stripe Billing
+              Portal, or rotate your token without creating an account.
+            </p>
+
+            <div class="token-input-row">
+              <label class="sr-only" for="verify-token-input">Private access token</label>
+              <input
+                type="password"
+                id="verify-token-input"
+                class="token-input"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="bn_pro_..."
+                aria-describedby="verify-storage-note"
+              >
+              <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-token-vis" aria-pressed="false">
+                Show
+              </button>
+            </div>
+
+            <label class="check-row" id="verify-storage-note">
+              <input type="checkbox" id="chk-local-remember">
+              <span>Optional: save token in this browser's <code>localStorage</code> on this device (off by default)</span>
+            </label>
+
+            <div class="plus-stage-actions">
+              <button type="button" class="btn btn-solid btn-pill" id="btn-verify-token">
+                Verify token
+              </button>
+              <button type="button" class="btn btn-outline btn-pill" id="btn-clear-token">
+                Clear token from browser
+              </button>
+            </div>
+
+            <div id="verify-notice" class="notice hidden" role="status" aria-live="polite"></div>
+
+            <div id="account-status-panel" class="plus-status-panel hidden" aria-live="polite">
+              <div class="sealed-top">
+                <div class="sealed-head">
+                  <span class="jade-dot" aria-hidden="true"></span>
+                  <span>Active Subscription Verified</span>
+                </div>
+                <span class="sealed-badge" id="status-tier-badge">brave.new+</span>
+              </div>
+
+              <div class="lock-receipt" aria-label="Active subscription entitlements">
+                <div class="lock-receipt-row">
+                  <span class="lock-receipt-name">Plan</span>
+                  <span class="lock-receipt-detail" id="status-plan-val"></span>
+                </div>
+                <div class="lock-receipt-row">
+                  <span class="lock-receipt-name">Seats</span>
+                  <span class="lock-receipt-detail" id="status-seats-val"></span>
+                </div>
+                <div class="lock-receipt-row">
+                  <span class="lock-receipt-name">Max encrypted link size</span>
+                  <span class="lock-receipt-detail" id="status-bytes-val"></span>
+                </div>
+                <div class="lock-receipt-row">
+                  <span class="lock-receipt-name">Max link expiry</span>
+                  <span class="lock-receipt-detail" id="status-ttl-val"></span>
+                </div>
+                <div class="lock-receipt-row">
+                  <span class="lock-receipt-name">Max downloads per link</span>
+                  <span class="lock-receipt-detail" id="status-downloads-val"></span>
+                </div>
+              </div>
+
+              <div class="plus-stage-actions">
+                <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-billing-portal">
+                  Open Billing Portal
+                </button>
+                <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-toggle-rotate">
+                  Rotate access token
+                </button>
+                <button type="button" class="whisper-link" id="btn-clear-token-active">
+                  Clear token from browser
+                </button>
+              </div>
+
+              <div id="rotate-panel" class="plus-rotate-panel hidden">
+                <h3 class="heading-sm">Zero-Knowledge Token Rotation</h3>
+                <p class="text-quiet">
+                  Save the newly generated replacement token below first. Confirming swaps your stored
+                  <code>SHA-256</code> hash atomically and invalidates the old token.
+                </p>
+                <div class="token-vault-box">
+                  <div class="token-vault-top">
+                    <span class="token-vault-label">Replacement Private Token</span>
+                    <button type="button" class="whisper-link plus-inline-whisper" id="btn-regen-rotate">Regenerate</button>
+                  </div>
+                  <code class="token-vault-val" id="rotate-token-val" tabindex="0"></code>
+                  <div class="token-vault-actions">
+                    <button type="button" class="copy-pill" id="btn-copy-rotate">Copy replacement</button>
+                    <button type="button" class="btn btn-outline btn-sm btn-pill" id="btn-download-rotate">Download .txt</button>
+                  </div>
+                </div>
+                <div class="plus-rotate-hash">
+                  <span>New <code>SHA-256</code> hash: </span>
+                  <code class="hex-hash" id="rotate-hash-val"></code>
+                </div>
+                <label class="check-row check-row-required">
+                  <input type="checkbox" id="chk-saved-rotate">
+                  <span><strong>I saved my replacement token</strong> and am ready to revoke the previous token</span>
+                </label>
+                <div class="plus-stage-actions">
+                  <button type="button" class="btn btn-solid btn-sm btn-pill" id="btn-confirm-rotate" disabled>
+                    Confirm token rotation
+                  </button>
+                  <button type="button" class="whisper-link" id="btn-cancel-rotate">Cancel</button>
+                </div>
+                <div id="rotate-notice" class="notice hidden" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="storage-architecture" aria-labelledby="arch-heading">
+      <div class="container">
+        <h2 class="ref-title plus-arch-title" id="arch-heading">Where Everything Lives</h2>
+        <p class="section-lead plus-arch-lead">
+          Exact storage locations, atomic burn enforcement, and honest billing / metadata boundaries.
+        </p>
+
+        <div class="plus-arch-grid">
+          <div class="kv-box plus-arch-card">
+            <div class="plus-arch-top">
+              <div class="kv-label">Ciphertext</div>
+              <span class="plus-arch-tag">Cloudflare R2 &middot; WEUR</span>
+            </div>
+            <p class="plus-arch-body">
+              Only sealed <code>.pivault</code> ciphertext blobs live in Cloudflare R2 (Western Europe / <code>WEUR</code>)
+              under random 128-bit IDs (<code>free/</code> or <code>pro/</code>). Zero plaintext, filenames, or file-decryption keys ever touch R2.
+            </p>
+          </div>
+
+          <div class="kv-box plus-arch-card">
+            <div class="plus-arch-top">
+              <div class="kv-label">Decryption Key</div>
+              <span class="plus-arch-tag">#k= URL fragment only</span>
+            </div>
+            <p class="plus-arch-body">
+              Protected by a 256-bit ephemeral URL seed + AES-256-GCM placed after <code>#k=</code> (anyone with the full link can decrypt; use recipient <code>.pub</code> mode for full asymmetric post-quantum protection). RFC 3986 forbids browsers from sending URL fragments to servers; human-click gating prevents preview bots from burning single-read links.
+            </p>
+          </div>
+
+          <div class="kv-box plus-arch-card">
+            <div class="plus-arch-top">
+              <div class="kv-label">Burn Counter</div>
+              <span class="plus-arch-tag">SQLite Durable Object</span>
+            </div>
+            <p class="plus-arch-body">
+              Single-threaded <code>VaultBlobDO</code> linearizes concurrent reads (returning <code>[200, 410]</code>), deletes R2
+              immediately on final read, runs expiry <code>alarm()</code> purges, plus a mandatory 2-day R2 lifecycle rule on <code>free/</code>.
+            </p>
+          </div>
+
+          <div class="kv-box plus-arch-card">
+            <div class="plus-arch-top">
+              <div class="kv-label">Billing Token</div>
+              <span class="plus-arch-tag">SHA-256 hash in Stripe &amp; KV</span>
+            </div>
+            <p class="plus-arch-body">
+              Only the <code>SHA-256</code> hash of your subscription token goes to Stripe; your browser sends the bearer token over TLS to <code>brave.new</code> to authorize uploads and billing (separate from file-decryption keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes your IP on upload.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="golden-separation" aria-labelledby="golden-heading">
+      <div class="container">
+        <div class="honesty-box">
+          <h2 class="honesty-title" id="golden-heading">The Golden Separation Rule</h2>
+          <ul class="honesty-list">
+            <li>
+              <strong>The open core stays free forever.</strong> <code>brave.new</code> (<code>v1.0.2</code>),
+              <code>brave-new-offline.html</code>, experimental <code>pi-HQC-128/192/256</code>, the 4,071-line Lean 4.36.0 proofs,
+              the <code>pi-vault</code> C11 CLI, and the local <code>pivault-mcp</code> server are open-source
+              (<code>Apache-2.0 / MIT</code> code, <code>CC0-1.0</code> Paper G [IACR ePrint <code>xxxx/113953</code>, submitted, awaiting ID], specs, proofs &amp; KATs)
+              and patent-free under <strong>Brave New Foundation (in formation)</strong> (draft Swiss nonprofit statutes published).
+            </li>
+            <li>
+              <strong>Commercial services are operated strictly separately.</strong> Paid <code>brave.new+</code>,
+              Teams &amp; AI Agents, and Enterprise services are operated by the separate commercial entity to
+              sustainably fund open cryptographic research and formal verification without ever gating or
+              patent-encumbering the open core.
+            </li>
+            <li>
+              <strong>Clear key separation.</strong> Encrypted links keep file-decryption seeds strictly inside
+              the client-side <code>#k=</code> URL fragment, separate from subscription bearer tokens sent over TLS to <code>brave.new</code> for upload/billing authorization (and stored only as <code>SHA-256</code> hashes in Stripe metadata and Cloudflare KV).
+            </li>
+          </ul>
+        </div>
+
+        <div class="lab-grid-3">
+          <div class="kv-box">
+            <div class="kv-label">Open Core Governance</div>
+            <div class="kv-val">Brave New Foundation (in formation, draft Swiss nonprofit statutes published). Apache-2.0 / MIT code, CC0-1.0 Paper G, specs &amp; proofs. Zero patents.</div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">Billing &amp; Metadata Honesty</div>
+            <div class="kv-val">No user accounts or passwords; only SHA-256 hashes go to Stripe and KV. Bearer tokens travel over TLS to brave.new; Stripe holds payment identity; Cloudflare sees upload IPs.</div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">Browser Enforcement</div>
+            <div class="kv-val">Strict CSP with <code>connect-src 'none'</code> in the offline edition; zero third-party hosts permitted.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner plus-footer-inner">
+      <span class="footer-brand">brave.new</span>
+      <span class="footer-credit">
+        <span class="footer-byline">Built with <svg class="heart-mark" viewBox="0 0 16 16" width="12" height="12" aria-label="love" role="img"><path d="M8 13.7S2 9.8 2 5.6A3.3 3.3 0 0 1 8 3.8a3.3 3.3 0 0 1 6 1.8c0 4.2-6 8.1-6 8.1Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg> by <a href="https://jhertner.com" target="_blank" rel="noopener noreferrer">Jonas Hertner</a></span>
+        <span class="footer-sep footer-sep-lead" aria-hidden="true">&middot;</span>
+        <span class="footer-meta-pair">
+          <span>Brave New Foundation (in formation)</span>
+          <span class="footer-sep" aria-hidden="true">&middot;</span>
+          <span class="nowrap-token">Zero patents</span>
+        </span>
+      </span>
+      <span class="plus-footer-links">
+        <a href="/">Local locker</a>
+        <a href="https://github.com/jonashertner/pi-hqc" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://doi.org/10.5281/zenodo.24980747" target="_blank" rel="noopener noreferrer">Zenodo DOI</a>
+        <a href="https://github.com/google-deepmind/formal-papers-2026/pull/24" target="_blank" rel="noopener noreferrer">DeepMind PR #24 (open)</a>
+        <a href="/brave-new-offline.html" download="brave-new-offline.html">Offline app</a>
+      </span>
+    </div>
+  </footer>
+
+  <section id="print-token-sheet" class="print-only" aria-hidden="true"></section>
+
+  <script type="module" src="/plus.js"></script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+{
+  "schema_version": "1.0.0",
+  "spec_date": "2026-12-08",
+  "kat_derivation_contract": {
+    "drbg": "SHAKE256 absorbed with exact ASCII parameter-set name (no NUL terminator)",
+    "coins_kg_bytes": 96,
+    "coins_kg_layout": "seed_ek (32 B) || seed_dk (32 B) || sk_rej (32 B)",
+    "coins_enc_layout": "m (k_rs B) || salt (16 B)",
+    "domain_separation_param_id": "1-byte param_id (0x01 for pi-HQC-128, 0x03 for pi-HQC-192, 0x05 for pi-HQC-256) bound immediately after the ASCII tag in all 6 XOF/Hash calls (h, sk, noise, perm, key, rej)",
+    "reference_sources": [
+      "c/tests/test_pihqc.c",
+      "mcp/crypto-engine.mjs",
+      "docs/standards/draft-hertner-cfrg-pihqc-00.md"
+    ]
+  },
+  "pihqc_kats": {
+    "pi-HQC-128": {
+      "seed_ascii": "pi-HQC-128",
+      "coins_enc_bytes": 32,
+      "ek_bytes": 3401,
+      "dk_bytes": 3465,
+      "ct_bytes": 5625,
+      "ss_bytes": 32,
+      "sha3_256_ek": "7fbb9dd938fc6152dcb32891d8583dff81987f15f3c66a8dcad9b2be405e3fc9",
+      "sha3_256_dk": "0b7919d677ce5c54fcc215211d343249633f2c51eb64437c7bdb95948538af58",
+      "sha3_256_ct": "1856c4c1e332cef749f7bdd430a71216c2338a00f8eb975ce153d35ab7db6f8c",
+      "ss_hex": "8b748addde6a07800cfb26c81827e2b3938a2e9f1083248db4020b32244467a2",
+      "test_pihqc_prefixes": {
+        "ek": "7fbb9dd938fc6152",
+        "ct": "1856c4c1e332cef7",
+        "ss": "8b748addde6a0780"
+      }
+    },
+    "pi-HQC-192": {
+      "seed_ascii": "pi-HQC-192",
+      "coins_enc_bytes": 40,
+      "ek_bytes": 7418,
+      "dk_bytes": 7482,
+      "ct_bytes": 11242,
+      "ss_bytes": 32,
+      "sha3_256_ek": "4cbcd4e91b4298596921f066d365e44a070d7a95e4fcff21be37e53966805cee",
+      "sha3_256_dk": "a46d0185d2dd646def98e9b8de8dfb3e5e609e614646f58166b07c5a8ac45b7c",
+      "sha3_256_ct": "44a247b4037d3c47f156f51ecd7a0a041fa6ddf881cab183d3ffafd329dc33ee",
+      "ss_hex": "e1990eddf9098e732ea47bcc05bf5d115b16dc3a05a38eb5389ce1e8657e9034",
+      "test_pihqc_prefixes": {
+        "ek": "4cbcd4e91b429859",
+        "ct": "44a247b4037d3c47",
+        "ss": "e1990eddf9098e73"
+      }
+    },
+    "pi-HQC-256": {
+      "seed_ascii": "pi-HQC-256",
+      "coins_enc_bytes": 48,
+      "ek_bytes": 12391,
+      "dk_bytes": 12455,
+      "ct_bytes": 17975,
+      "ss_bytes": 32,
+      "sha3_256_ek": "70d268b159976b67939d764db6dc7fabaf975c835e0622d8c200e0b7160429a5",
+      "sha3_256_dk": "5fab5deca67527495ec610a1038dee0d6028f9b375737d1c256bac8067af0005",
+      "sha3_256_ct": "04514b822a173e30456b90c45be4ed7557cb7ce3ded3e347935ae9087e4daffb",
+      "ss_hex": "2474f34c1506b40b7466f2c25de4089eee4997f3221eeb66559029086c84927a",
+      "test_pihqc_prefixes": {
+        "ek": "70d268b159976b67",
+        "ct": "04514b822a173e30",
+        "ss": "2474f34c1506b40b"
+      }
+    }
+  },
+  "fips202_kats": {
+    "sha3_256_empty": "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+    "sha3_256_abc": "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
+    "sha3_512_empty": "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26",
+    "sha3_512_abc": "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0",
+    "shake256_empty_64": "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762fd75dc4ddd8c0f200cb05019d67b592f6fc821c49479ab48640292eacb3b7c4be",
+    "shake256_abc_64": "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e4",
+    "shake256_200xA3_64": "cd8a920ed141aa0407a22d59288652e9d9f1a7ee0c1e7c1ca699424da84a904d2d700caae7396ece96604440577da4f3aa22aeb8857f961c4cd8e06f0ae6610b"
+  },
+  "pivault_v1_format": {
+    "suite_name": "X25519-MLKEM1024-piHQC256",
+    "suite_id_hex": "0x0105",
+    "version": 1,
+    "combiner_domain": "pi-vault-v1|X25519+ML-KEM-1024+pi-HQC-256|AES-256-GCM",
+    "combiner_hash": "SHA3-512(domain || ss_x25519 || ss_mlkem || ss_pihqc || ct_x25519 || ct_mlkem || ct_pihqc || pk_hash || file_salt)",
+    "pub_file": {
+      "magic": "PIVPUB01",
+      "total_bytes": 14007,
+      "header_bytes": 16,
+      "raw_pk_bytes": 13991,
+      "layout": [
+        {"offset": 0, "length": 8, "field": "magic", "value": "PIVPUB01"},
+        {"offset": 8, "length": 2, "field": "version_u16le", "value": 1},
+        {"offset": 10, "length": 2, "field": "suite_id_u16le", "value": "0x0105"},
+        {"offset": 12, "length": 4, "field": "raw_pk_len_u32le", "value": 13991},
+        {"offset": 16, "length": 32, "field": "pk_x25519"},
+        {"offset": 48, "length": 1568, "field": "pk_mlkem1024"},
+        {"offset": 1616, "length": 12391, "field": "ek_pihqc256"}
+      ]
+    },
+    "sec_file": {
+      "magic": "PIVSEC01",
+      "total_bytes": 17271,
+      "required_posix_mode": "0600",
+      "header_bytes": 16,
+      "body_bytes": 17255,
+      "layout": [
+        {"offset": 0, "length": 8, "field": "magic", "value": "PIVSEC01"},
+        {"offset": 8, "length": 2, "field": "version_u16le", "value": 1},
+        {"offset": 10, "length": 2, "field": "suite_id_u16le", "value": "0x0105"},
+        {"offset": 12, "length": 4, "field": "body_len_u32le", "value": 17255},
+        {"offset": 16, "length": 32, "field": "sk_x25519"},
+        {"offset": 48, "length": 32, "field": "pk_x25519"},
+        {"offset": 80, "length": 3168, "field": "sk_mlkem1024"},
+        {"offset": 3248, "length": 1568, "field": "pk_mlkem1024"},
+        {"offset": 4816, "length": 12455, "field": "dk_pihqc256"}
+      ]
+    },
+    "container_header": {
+      "magic": "PIVAULT1",
+      "total_bytes": 19655,
+      "metadata_bytes": 80,
+      "composite_ct_bytes": 19575,
+      "default_chunk_size": 65536,
+      "max_chunk_size": 16777216,
+      "fields": [
+        {"offset": 0, "length": 8, "field": "magic", "value": "PIVAULT1"},
+        {"offset": 8, "length": 2, "field": "version_u16le", "value": 1},
+        {"offset": 10, "length": 2, "field": "suite_id_u16le", "value": "0x0105"},
+        {"offset": 12, "length": 4, "field": "chunk_size_u32le", "value": 65536},
+        {"offset": 16, "length": 32, "field": "pk_hash_sha3_256"},
+        {"offset": 48, "length": 16, "field": "file_salt"},
+        {"offset": 64, "length": 4, "field": "ct_x25519_len_u32le", "value": 32},
+        {"offset": 68, "length": 4, "field": "ct_mlkem1024_len_u32le", "value": 1568},
+        {"offset": 72, "length": 4, "field": "ct_pihqc256_len_u32le", "value": 17975},
+        {"offset": 76, "length": 4, "field": "reserved_u32le", "value": 0},
+        {"offset": 80, "length": 32, "field": "ct_x25519"},
+        {"offset": 112, "length": 1568, "field": "ct_mlkem1024"},
+        {"offset": 1680, "length": 17975, "field": "ct_pihqc256"}
+      ]
+    },
+    "streaming_aead": {
+      "cipher": "AES-256-GCM",
+      "key_bytes": 32,
+      "nonce_bytes": 12,
+      "nonce_layout": "master64[32..35] (4 B) || chunk_idx (uint64 LE, 8 B)",
+      "aad_bytes": 45,
+      "aad_layout": "SHA3-256(header[0..19654]) (32 B) || chunk_idx (uint64 LE, 8 B) || final_flag (1 B) || pt_len (uint32 LE, 4 B)",
+      "chunk_framing": "pt_len (uint32 LE, 4 B) || final_flag (1 B) || ciphertext (pt_len B) || gcm_tag (16 B)",
+      "required_tamper_rejection_tests": [
+        "wrong_secret_key",
+        "bit_flip_header_file_salt",
+        "bit_flip_x25519_ct",
+        "bit_flip_mlkem1024_ct",
+        "bit_flip_pihqc256_ct",
+        "bit_flip_payload_body",
+        "truncated_missing_final_chunk",
+        "trailing_unauthenticated_byte"
+      ]
+    }
+  }
+}

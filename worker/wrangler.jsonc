@@ -1,0 +1,88 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "brave-new-vault",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "brave.new",
+      "custom_domain": true
+    }
+  ],
+
+  // Serve static brave.new site directly from edge cache; invoke Worker first
+  // only for dynamic vault APIs and /s/:id encrypted-link rewrites.
+  "assets": {
+    "directory": "../site",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": [
+      "/",
+      "/api/v1/*",
+      "/api/openapi.json",
+      "/server-card",
+      "/.well-known/mcp/server-card.json",
+      "/.well-known/security.txt",
+      "/s/*",
+      "/plus",
+      "/plus/"
+    ]
+  },
+
+  // Zero-knowledge ciphertext blob storage (R2).
+  // Provision via: wrangler r2 bucket create brave-new-vault-blobs --location weur
+  // Configure a mandatory 2-day R2 lifecycle rule on prefix "free/" as defense-in-depth.
+  "r2_buckets": [
+    {
+      "binding": "VAULT_BLOBS",
+      "bucket_name": "brave-new-vault-blobs"
+    }
+  ],
+
+  // Linearizable per-blob burn-after-reading state and automatic expiry alarms.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VAULT_BLOB_DO",
+        "class_name": "VaultBlobDO"
+      }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["VaultBlobDO"]
+    }
+  ],
+
+  // Hashed Pro account entitlements and subscription indices (KV).
+  // Replace placeholder ID after running `wrangler kv namespace create VAULT_ACCOUNTS`.
+  "kv_namespaces": [
+    {
+      "binding": "VAULT_ACCOUNTS",
+      "id": "cac1eaa647c741ae9fa1fca829a9fc8f"
+    }
+  ],
+
+  // Non-secret tier size limits (bytes).
+  // Secrets (STRIPE_WEBHOOK_SECRET, optional TURNSTILE_SECRET_KEY) MUST be set via `wrangler secret put`.
+  "vars": {
+    "MAX_FREE_BYTES": "5242880",
+    "MAX_PRO_BYTES": "104857600"
+  },
+
+  // Structured logs and distributed traces enabled for production observability.
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}

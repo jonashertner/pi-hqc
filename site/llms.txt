@@ -1,0 +1,45 @@
+# brave.new (pi-HQC & pi-vault)
+
+> Experimental worst-case inner-block zero-weak-key code-based post-quantum KEM (`pi-HQC-128/192/256`, distinct from NIST-selected standard HQC; public keys `3.32 / 7.24 / 12.10 KiB`, i.e., `3.40 / 7.42 / 12.39 KB`) with 4,071-LOC pure-kernel Lean 4.36.0 proofs (`[propext, Classical.choice, Quot.sound]` only; `piHqc128_certified` `< 2^-129`, `piHqc192_certified` `< 2^-192`, `piHqc256_certified` `< 2^-256` over uniform `Equiv.Perm (Fin n)`), passes all 16 ISD audit checks (beating NIST IR 8545 HQC on every key-recovery `+3.26 to +4.22` bits on BJMM-d3-DOOM and 3-block ciphertext-recovery metric), zero-dependency C11 library (`libpihqc.a`, `4,312` LOC, `< 5.1 KiB` peak stack verified on 128 KiB pthreads; automated `dudect`/`ctgrind` not yet in CI), zero-dependency ES2022 browser/Node engine (site `v1.0.2` with FIPS 203 Section 7.2/7.3 checks, branchless Float64Array X25519 ladder, 1-line `PIVAULT-SEED-V1` paper key, and optional `PIVSENC1` passphrase-wrapped `.sec`), and triple-hybrid file sealer (`pi-vault`: standardized `X25519 + NIST FIPS 203 ML-KEM-1024` + experimental `pi-HQC-256 + AES-256-GCM`). Open core under Brave New Foundation (in formation, draft Swiss nonprofit statutes published); dual-licensed Apache-2.0 OR MIT (code), CC0-1.0 (Paper G [23 pages, IACR ePrint xxxx/113953, submitted, awaiting ePrint ID assignment], Lean proofs, specification, KATs), and covered by an irrevocable worldwide royalty-free patent non-assertion pledge.
+
+## Primary AI-Native Entrypoints
+
+- [Complete Technical Briefing (llms-full.txt)](https://brave.new/llms-full.txt): Lossless single-file reference with exact `pi-HQC-128/192/256` parameters, `u`-bound Lemire Fisher-Yates, full 256-bit KAT hashes, `.pivault` v1 wire format, Lean 4 verification commands, benchmarks, and honest scope boundaries.
+- [Agent Skill (SKILL.md)](https://brave.new/SKILL.md): Actionable workflow for coding agents to seal, unseal, and inspect files locally via `pi-vault` CLI or `pivault-mcp`, verify KATs and Lean 4 proofs, and enforce secret-key isolation.
+- [Root Machine-Readable Manifest (/.well-known/brave-new.json)](https://brave.new/.well-known/brave-new.json): Canonical endpoints, MCP tool declarations, licensing, patent-pledge URI, and verification integrity metadata.
+- [MCP Server Card SEP-2127 (/server-card)](https://brave.new/server-card): Standardized out-of-band MCP discovery metadata for `@brave-new/pivault-mcp` (also mirrored at `/.well-known/mcp/server-card.json`).
+
+## Structured JSON APIs (Static & Live)
+
+- [OpenAPI 3.1.0 Specification (/api/openapi.json)](https://brave.new/api/openapi.json): Complete schema for `/api/v1/blobs`, `/api/v1/account/status`, `/api/v1/account/rotate`, `/api/v1/checkout/session`, `/api/v1/billing/portal`, `/api/v1/health`, and static verification APIs.
+- [Canonical Parameters, ISD & Benchmarks (/api/spec.json)](https://brave.new/api/spec.json): Canonical and `CompactPK` parameters, Pratt/Lucas witnesses, exact rational and Lean dyadic DFR certificates, 16-metric classical/quantum ISD audit, weak-key measurements, and Apple M5 Pro timings.
+- [Known-Answer Test Vectors & .pivault Wire Spec (/api/kats.json)](https://brave.new/api/kats.json): Full 256-bit SHA3-256 KAT hashes for `pi-HQC-128/192/256`, FIPS 202 KATs, and byte-exact `PIVAULT1` (suite `0x0105`) container framing.
+- [Lean 4.36.0 Formal Proof Registry (/api/proofs.json)](https://brave.new/api/proofs.json): All 11 Lean modules (`4,071` LOC), headline theorem statements, verified `#print axioms` audit, nine raw-cyclic barriers (`C1`-`C9`), and explicit scope boundaries.
+
+## Tools, Paper & Offline Archive
+
+- [Self-Contained Offline Air-Gap Sealer (/brave-new-offline.html)](https://brave.new/brave-new-offline.html): Single-file HTML triple-hybrid file sealer (`v1.0.2`) running 100% offline in any modern browser with strict CSP `connect-src 'none'` and zero network calls.
+- [Security Contact (/.well-known/security.txt)](https://brave.new/.well-known/security.txt): RFC 9116 vulnerability disclosure policy and security contacts.
+- [Unified Open-Source Monorepo & Release v1.0.1 (GitHub)](https://github.com/jonashertner/pi-hqc): Contains `lean/`, `c/` (`4,312` LOC, `< 5.1 KiB` peak stack), `mcp/` (zero-dependency Node.js stdio MCP server), `paper/`, `docs/`, `scripts/`, and `packaging/`.
+- [Permanent Zenodo Archive v1.0.1 (Version DOI)](https://doi.org/10.5281/zenodo.24980747): Permanent archival record `10.5281/zenodo.24980747` (Concept DOI: `10.5281/zenodo.24980746` at `https://doi.org/10.5281/zenodo.24980746`).
+- [Google DeepMind formal-papers-2026 PR #24 (open, pending review)](https://github.com/google-deepmind/formal-papers-2026/pull/24): Public Lean 4.36.0 verification submission for Paper G (`pi-hqc`), currently open and pending review.
+- [Paper G (PDF, 23 pages, CC0-1.0, IACR ePrint xxxx/113953, submitted, awaiting ePrint ID assignment)](https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1): Full 23-page research paper (*pi-HQC: Unconditional Worst-Case Zero-Weak-Key Code-Based Key Encapsulation with Machine-Checked Lean 4 Proofs and Triple-Hybrid Deployment*, Jonas Hertner, December 2026; `2/3-QCSD-Parity` IND-CPA reduction, `param_id` domain separation in all 6 XOF/Hash calls, `log2 C(n, w_r) = 671.85 / 1069.35 / 1445.91` bits).
+- [Companion Paper F (Zenodo DOI)](https://doi.org/10.5281/zenodo.24956847): `hqc-dfr-lean` formalization of average-case symmetric HQC DFR.
+
+## Storage & Architecture Transparency
+
+- **Default Local Lock / Unlock (Free):** Browser RAM only (`0 bytes` transmitted; works with Wi-Fi off; not disk streaming, so use native C11 `pi-vault` CLI for multi-hundred-MB or multi-GB files); `.pivault` + raw `.sec` (or optional `PIVSENC1` passphrase-wrapped `.sec.enc`) saved strictly to local disk.
+- **Optional Encrypted Links (`brave.new/s/...#k=...`):** Protected by a 256-bit ephemeral URL seed + AES-256-GCM (anyone with the full link can decrypt; use recipient `.pub` mode for full asymmetric post-quantum protection). Ciphertext stored in Cloudflare R2 (`WEUR`, Western Europe) under random 128-bit IDs (`free/` or `pro/`); decryption key stays strictly in client-only `#k=` URL fragment (RFC 3986); single-threaded SQLite Durable Object (`VaultBlobDO`) enforces atomic burn (`[200, 410]`), purges R2 immediately on final read, runs expiry `alarm()` purges, enforces a mandatory 2-day R2 bucket lifecycle rule on `free/`, and rate-limits anonymous uploads to 10/hour per SHA-256 hashed IP.
+- **Billing & Metadata Honesty (`/plus`):** Only the `SHA-256` hash of your subscription token goes to Stripe; your browser sends the bearer token over TLS to `brave.new` to authorize uploads and billing (separate from file-decryption keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes your IP on upload.
+
+## Consumer & Commercial Tiers (Golden Separation Rule)
+
+- **Free ($0 forever):** Pure local browser lock/unlock, `brave-new-offline.html`, open `pi-vault` C11 CLI, and local `pivault-mcp` server.
+- **`brave.new+` ($9/mo or $90/yr):** 88-character zero-knowledge `brave.new/s/...#k=...` links (human-click-gated against bot previews, atomic burn-after-reading / expiry) and 100 GB zero-knowledge ciphertext storage (Cloudflare R2, Western Europe / WEUR).
+- **Teams & AI Agents ($29/seat/mo):** Shared encrypted drop-links, retention policies, audit trails, and metered `pivault-mcp` automation.
+- **Enterprise (Inbound):** Bespoke Lean 4 formal verification, zkVM/PQC migration audits, and regulated FIPS/HSM builds (operated strictly separately from the open core under Brave New Foundation (in formation), draft Swiss nonprofit statutes published).
+
+## Optional Deployment Guidance
+
+- **Hybrid-First Rule:** Do NOT deploy standalone `pi-HQC` as the sole confidentiality layer prior to multi-year public cryptanalysis. Use `pi-vault` (`X25519 + ML-KEM-1024 + pi-HQC-256 + AES-256-GCM`) today.
+- **Zero Patent Risk:** Irrevocable royalty-free patent non-assertion pledge compatible with IETF BCP 79 / RFC 8179 and NIST PQC (`PATENTS.md`).

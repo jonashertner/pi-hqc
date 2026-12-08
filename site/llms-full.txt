@@ -1,0 +1,183 @@
+# brave.new / pi-HQC & pi-vault: Complete Technical Briefing for AI Agents (llms-full.txt)
+
+- **Version:** `1.0.2` (December 8, 2026; archival repo release `v1.0.1`)
+- **Author:** Jonas Hertner (`jonashertner@pm.me`, ORCID `0009-0009-4575-8521`)
+- **Portal:** `https://brave.new` | **Repo & Release `v1.0.1`:** `https://github.com/jonashertner/pi-hqc` (`https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1`)
+- **Permanent Zenodo Archive:** Version DOI `10.5281/zenodo.24980747` (`https://doi.org/10.5281/zenodo.24980747`) | Concept DOI `10.5281/zenodo.24980746` (`https://doi.org/10.5281/zenodo.24980746`)
+- **Open Artifacts & Pending Submissions:** Google DeepMind `formal-papers-2026` PR #24 (`https://github.com/google-deepmind/formal-papers-2026/pull/24`, open, pending review) | Paper G (`23` pages, `CC0-1.0`, IACR ePrint `xxxx/113953`, submitted, awaiting ePrint ID assignment)
+- **Machine-Readable Endpoints:** `/.well-known/brave-new.json`, `/.well-known/security.txt`, `/api/openapi.json`, `/server-card`, `/.well-known/mcp/server-card.json`, `/api/spec.json`, `/api/kats.json`, `/api/proofs.json`, `/SKILL.md`, `/brave-new-offline.html`
+- **Governance:** Brave New Foundation (in formation, draft Swiss nonprofit statutes published; not yet registered). Open core, zero patents, zero telemetry.
+- **Licensing:** Code (`c/`, `mcp/`, `scripts/`, `packaging/`): `Apache-2.0 OR MIT`; Paper G (`paper/`, 23 pages, IACR ePrint `xxxx/113953`, submitted, awaiting ePrint ID assignment), formal proofs, spec, and KATs (`lean/`, `docs/PI_HQC_SPEC.md`): `CC0-1.0`.
+- **Patent Status:** Irrevocable worldwide royalty-free patent non-assertion pledge (`PATENTS.md`, IETF BCP 79 / RFC 8179 and NIST PQC compatible).
+
+---
+
+## 1. Core Scientific Problem and Solution
+
+### Why Raw Cyclic NIST HQC Cannot Be Certified Worst-Case
+In official NIST HQC-128 (`n = 17669, w = 66, w_r = w_e = 75, n_1 = 46, delta = 15, m = 3`):
+- Deterministic error weight ceiling `W_det = 2*w*w_r + w_e = 9,975 = 0.564548 * n > n / 2` is attained sharply with zero mod-2 cancellations (failing `26/46` blocks, 100% DFR). Across HQC-192 and HQC-256, `W_det / n = 0.6391` and `0.6799 > 0.5`.
+- Even under 100% honest uniform random `(r_1, r_2, e)` (`scripts/raw_hqc_weak_key_demo.py`, 400 trials/key):
+  - `392 / 400` failures (`98.00%` empirical DFR, `avg 21.558/46` failed `RM(1,7)^3` blocks) on one deliberately structured contiguous-burst adversarial key (`x_i = y_i = i`, weight `66`), vs `0 / 400` on random keys (`avg 0.018/46` failed blocks). Honest HQC KeyGen produces such structured keys with negligible probability; eliminating weak keys closes the worst-case failure gap in IND-CCA security proofs and protects against maliciously chosen keys.
+  - Stride-128 valid key (`x_i = y_i = 128*i`, weight `66`): `62 / 400 = 15.50%` empirical DFR (`avg 7.973/46` failed blocks).
+- Nine structural barriers (`C1`-`C9`, Paper G Table 2) obstruct proving unconditional raw-cyclic Cyclic-to-Symmetric Replacement (`CSR`) across good-key, single-sum, Walsh-Hadamard (exact `>= 2^{+171.36}` Jensen blowup on HQC-192), `2^13` FWHT refutation of universal `C_CSR <= 1`, and typical-key cosine-wave cyclic Hoeffding-Ehrenfest supermartingale blowup (`+150.5` to `+366.2` bits).
+
+### How `pi-HQC` Resolves This Cleanly (Zero Extra Ciphertext Bytes)
+1. **Public, `u`-Bound Coordinate Permutation `pi in S_n`:**
+   - Derived from public `(u, salt, ek)`: `pi = UnbiasedFisherYates(SHAKE256("perm" || param_id || u || salt || ek))`.
+   - Ciphertext masking: `v = Encode(m) XOR Trunc_{n_code}(pi(s * r_2 + e))`.
+   - `Decaps` computes `y_dec = v XOR Trunc_{n_code}(pi(u * y)) = Encode(m) XOR Trunc_{n_code}(pi(e'))` where `e' = x*r_2 + y*r_1 + e`, then re-encrypts reusing `pi` (no branch on `u' == u`) and checks `(u', v') == (u, v)` in constant time (`SFO^notperp_m`).
+   - **Why `u`-binding is mandatory:** Prevents active `SFO^notperp_m` adversaries from pinning a single `salt` (freezing one `pi`) across `q_G` message queries. Worst-case `u` entropy is `log2 C(n, w_r) = 671.85 / 1069.35 / 1445.91` bits even for `h = 0`.
+   - **Why Lemire 32-bit rejection sampling is mandatory:** Naive modulo reduction introduces `O(n^2/2^33)` bias that breaks `2^-128` DFR bounds. Because `(u, salt, ek)` is 100% public, Lemire 32-bit rejection Fisher-Yates produces exact `0.0` TV bias (`< 0.0023%` rejection rate), leaks zero secret bits, and requires no Benes network.
+   - **IND-CPA Reduction:** Exact 0-bit-loss game-hopping reduction to `2-QCSD-Parity + 3-QCSD-Parity` (identical to HQC; Paper G, 23 pages, with `param_id` byte in all 6 XOF/Hash calls).
+2. **Weight Law `w_r = w, w_e = 2*w` & `W_det`-Sized Primitive-Root-2 Prime Rings:**
+   - Setting `w_r = w, w_e = 2*w` sets the non-uniform 3-block ISD optimum `x^* = (2*w_r - w_e)/(2*w_r + w_e) = 0`, cutting `W_det` by `11.2%` while passing all 16 ISD audit checks, beating official NIST IR 8545 HQC on every key-recovery (`+3.26` to `+4.22` bits on BJMM-d3-DOOM) and 3-block ciphertext-recovery metric (while its 2-block `u`-only bound matches its own key-recovery bound and strictly exceeds NIST HQC's key-recovery security).
+   - Ambient ring `R = F_2[X]/(X^n - 1)` uses odd primes with `ord_n(2) = n - 1` so `Phi_n(X)` is irreducible over `F_2`.
+
+---
+
+## 2. Exact Canonical Parameter Sets (`m = 5`, `RM(1,7)^5`, `n_2 = 640`)
+
+| Field | `pi-HQC-128` | `pi-HQC-192` | `pi-HQC-256` |
+| :--- | ---: | ---: | ---: |
+| NIST Category / `param_id` | L1 / `0x01` | L3 / `0x03` | L5 / `0x05` |
+| Prime `n` (`ord_n(2) = n - 1`) | `26947` (`2*3^3*499 + 1`) | `59083` (`2*3*43*229 + 1`) | `98869` (`2^2*3*7*11*107 + 1`) |
+| `n_bytes = ceil(n/8)` / `last_byte_mask` | `3369` / `0x07` | `7386` / `0x07` | `12359` / `0x1F` |
+| Outer `RS[n_1, k_rs]`, `delta` | `RS[28, 16]`, `delta = 6` | `RS[48, 24]`, `delta = 12` | `RS[70, 32]`, `delta = 19` |
+| `n_code = 640 * n_1` / `n_code_bytes` | `17920` / `2240` | `30720` / `3840` | `44800` / `5600` |
+| Weights `(w, w_r, w_e)` | `(67, 67, 134)` | `(101, 101, 202)` | `(132, 132, 264)` |
+| `W_det = 2*w*w_r + w_e` (`W_det/n`) | `9112` (`0.3381`) | `20604` (`0.3487`) | `35112` (`0.3551`) |
+| `\|ek\|` / `\|dk\|` / `\|ct\|` / `\|ss\|` (B) | `3401` / `3465` / `5625` / `32` | `7418` / `7482` / `11242` / `32` | `12391` / `12455` / `17975` / `32` |
+| `\|ek\|` (Binary KiB / Decimal KB) | `3.32 KiB` (`3.40 KB`) | `7.24 KiB` (`7.42 KB`) | `12.10 KiB` (`12.39 KB`) |
+| Worst-Case `u` Entropy `log2 C(n, w_r)` | `671.85` bits | `1069.35` bits | `1445.91` bits |
+| Exact Fraction WC DFR | `2^-129.4367` | `2^-192.7537` | `2^-256.5813` |
+| Lean 4 Kernel Dyadic Cert (`A / 2^32`) | `1601` (`piHqc128_certified < 2^-129`) | `20316` (`< 2^-192`) | `82752` (`< 2^-256`) |
+| KR BJMM-d3-DOOM (bit-ops) | `143.38` (`+3.26` vs NIST) | `211.85` (`+3.82` vs NIST) | `273.94` (`+4.22` vs NIST) |
+
+- **Public Key Size vs Classic McEliece:** `76.8x` smaller (L1), `70.7x` smaller (L3), `84.3x` to `109.6x` smaller (L5).
+- **Handshake Bandwidth vs Official NIST HQC:** `1.35x` (L1), `1.38x` (L3), `1.40x` (L5).
+- **Domain Separation Tags (`tag || param_id || ...`):**
+  - `h`: `SHAKE256("h" || param_id || seed_ek)`
+  - `(x, y)`: `SHAKE256("sk" || param_id || seed_dk)` -> Sendrier constant-time fixed-weight sampler (`w`, `w`)
+  - `(r_1, r_2, e)`: `SHAKE256("noise" || param_id || m || ek || salt)` -> Sendrier (`w_r`, `w_r`, `w_e`)
+  - `pi`: `SHAKE256("perm" || param_id || u || salt || ek)` -> Lemire 32-bit exact rejection partial Fisher-Yates (`n_code` indices)
+  - `K_ok`: `SHA3-512("key" || param_id || m || u || v || salt)[0..31]`
+  - `K_rej`: `SHA3-512("rej" || param_id || sk_rej || u || v || salt)[0..31]`
+
+---
+
+## 3. Exact Verified Known-Answer Test (KAT) Digests
+
+DRBG contract: `SHAKE256(ascii(param_name))` -> squeeze `96` B (`coins_kg = seed_ek || seed_dk || sk_rej`) then `k_rs + 16` B (`coins_enc = m || salt`).
+
+- **`pi-HQC-128`** (`seed = "pi-HQC-128"`):
+  - `SHA3-256(ek)` = `7fbb9dd938fc6152dcb32891d8583dff81987f15f3c66a8dcad9b2be405e3fc9`
+  - `SHA3-256(dk)` = `0b7919d677ce5c54fcc215211d343249633f2c51eb64437c7bdb95948538af58`
+  - `SHA3-256(ct)` = `1856c4c1e332cef749f7bdd430a71216c2338a00f8eb975ce153d35ab7db6f8c`
+  - `ss`           = `8b748addde6a07800cfb26c81827e2b3938a2e9f1083248db4020b32244467a2`
+- **`pi-HQC-192`** (`seed = "pi-HQC-192"`):
+  - `SHA3-256(ek)` = `4cbcd4e91b4298596921f066d365e44a070d7a95e4fcff21be37e53966805cee`
+  - `SHA3-256(dk)` = `a46d0185d2dd646def98e9b8de8dfb3e5e609e614646f58166b07c5a8ac45b7c`
+  - `SHA3-256(ct)` = `44a247b4037d3c47f156f51ecd7a0a041fa6ddf881cab183d3ffafd329dc33ee`
+  - `ss`           = `e1990eddf9098e732ea47bcc05bf5d115b16dc3a05a38eb5389ce1e8657e9034`
+- **`pi-HQC-256`** (`seed = "pi-HQC-256"`):
+  - `SHA3-256(ek)` = `70d268b159976b67939d764db6dc7fabaf975c835e0622d8c200e0b7160429a5`
+  - `SHA3-256(dk)` = `5fab5deca67527495ec610a1038dee0d6028f9b375737d1c256bac8067af0005`
+  - `SHA3-256(ct)` = `04514b822a173e30456b90c45be4ed7557cb7ce3ded3e347935ae9087e4daffb`
+  - `ss`           = `2474f34c1506b40b7466f2c25de4089eee4997f3221eeb66559029086c84927a`
+
+---
+
+## 4. `.pivault` v1 Triple-Hybrid File Container Format (`PIVAULT1`, Suite `0x0105`)
+
+Combines **3 independent cryptographic hardness assumptions**:
+1. Classical Elliptic Curve: `X25519` (RFC 7748, `32 B` pk / `32 B` ct)
+2. Module-Lattice PQ KEM: `ML-KEM-1024` (NIST FIPS 203, `1,568 B` pk / `1,568 B` ct)
+3. Code-Based PQ KEM: `pi-HQC-256` (Lean-4 certified worst-case DFR `< 2^-256.58`, `12,391 B` pk / `17,975 B` ct)
+
+- **Key Files:**
+  - `*.pub` (`14,007 B`): `"PIVPUB01" (8) || version=1 (u16le) || suite=0x0105 (u16le) || 13991 (u32le) || pk_x25519 (32) || pk_mlkem1024 (1568) || ek_pihqc256 (12391)`.
+  - `*.sec` (`17,271 B`, **strict POSIX `0600`**): `"PIVSEC01" (8) || version=1 (u16le) || suite=0x0105 (u16le) || 17255 (u32le) || sk_x25519 (32) || pk_x25519 (32) || sk_mlkem1024 (3168) || pk_mlkem1024 (1568) || dk_pihqc256 (12455)`.
+  - Recipient fingerprint: `pk_hash = SHA3-256(pk_x25519 || pk_mlkem1024 || ek_pihqc256)`.
+- **Container Header (`19,655 B`):**
+  `magic="PIVAULT1" (8) || version=1 (2) || suite=0x0105 (2) || chunk_size=65536 (4) || pk_hash (32) || file_salt (16) || 32 (4) || 1568 (4) || 17975 (4) || 0 (4) || ct_x25519 (32) || ct_mlkem1024 (1568) || ct_pihqc256 (17975)`.
+- **IND-CCA2 Combiner:**
+  `master64 = SHA3-512("pi-vault-v1|X25519+ML-KEM-1024+pi-HQC-256|AES-256-GCM" || ss_x25519 || ss_mlkem || ss_pihqc || ct_x25519 || ct_mlkem || ct_pihqc || pk_hash || file_salt)`.
+  `aead_key = master64[0..31]`, `nonce_prefix = master64[32..35]`.
+- **Streaming AES-256-GCM Chunks (64 KiB):**
+  - Chunk frame: `pt_len (u32le) || final_flag (u8, 0 or 1) || ct (pt_len) || tag (16)`.
+  - 12 B Nonce: `nonce_prefix (4) || chunk_idx (u64le)`.
+  - 45 B AAD: `SHA3-256(header) (32) || chunk_idx (u64le) || final_flag (1) || pt_len (u32le)`.
+  - Decryption MUST reject wrong key, any 1-bit flip in header/ciphertexts/body, truncation, or trailing bytes, leaving zero partial plaintext on disk.
+
+---
+
+## 5. Lean 4.36.0 Pure-Kernel Proof Chain (`lean/`, 4,071 LOC, 11 Modules)
+
+5 elementary pillars (zero real-stability theory, zero floating point, zero `sorry`/`axiom`/`native_decide`):
+1. `TriangleWeight.lean` (212 LOC): `piHqc_decaps_error_cancel`, `piHqc_error_weight_le` (`wt(e') <= 2*w*w_r + w_e`).
+2. `UniformPermLaw.lean` (460 LOC): `permProb_pushforward_eq_weightSliceProb` (exact `S_n` orbit-stabilizer fiber bijection).
+3. `LinearCodeMonotone.lean` (925 LOC): `linearCodeMLFail_isMonotone`, `all_ones_elim_odd_m` (odd-`m` Parseval all-ones elimination), `weightSliceProb_rmBlockFail_le` (`<= 254 * hypergeomTailProb`).
+4. `LymChebyshevNA.lean` (654 LOC): Local-LYM + 1D Chebyshev multi-block NUOD (`nuod_finset_disjoint_monotone`, exact constant `C = 1`).
+5. `MasterTheorem.lean` (390 LOC) + `PrattPrimality.lean` (466 LOC) + `HypergeomCert.lean` (481 LOC) + `Cert{128,192,256}.lean` (465 LOC): Five-conjunct bundled theorems `piHqc128_certified`, `piHqc192_certified`, `piHqc256_certified` certifying primality, `orderOf 2 = n - 1`, `Irreducible (Polynomial.cyclotomic n (ZMod 2))`, worst-case tie failure, and actual ML decoding failure `< 2^-129 / 2^-192 / 2^-256`.
+
+### Verification Commands
+```bash
+# Lean 4.36.0 (strictly [propext, Classical.choice, Quot.sound])
+(cd lean && lake build && lake env lean --stdin << 'EOF'
+import PiHqc
+#print axioms PiHqc.piHqc_decaps_error_cancel
+#print axioms PiHqc.piHqc_error_weight_le
+#print axioms PiHqc.permProb_pushforward_eq_weightSliceProb
+#print axioms PiHqc.nuod_finset_disjoint_monotone
+#print axioms PiHqc.all_ones_elim_odd_m
+#print axioms PiHqc.piHqc_unconditional_mlDecoder_dfr
+#print axioms PiHqc.piHqc128_certified
+#print axioms PiHqc.piHqc192_certified
+#print axioms PiHqc.piHqc256_certified
+EOF
+)
+
+# C11 reference library (-Werror, portable fallback, ASan/UBSan, 6,000 weak-key trials, pi-vault)
+(cd c && make clean && make test && make test-portable && make test-asan)
+
+# Zero-dependency Node.js MCP server + C11 bidirectional cross-interop
+node mcp/test_mcp.mjs
+```
+
+---
+
+## 6. Measured Benchmarks (Apple M5 Pro)
+
+- **Native C11 (`libpihqc.a`: `4,312` LOC, `< 5.1 KiB` peak stack verified on 128 KiB pthreads, `-O3 -mcpu=native`, ARM64 `PMULL` Karatsuba, medians):**
+  - `pi-HQC-128`: KeyGen `68.0 us`, Encaps `241.0 us`, Decaps `346.0 us` (`pi`-gen: `95.0 us`).
+  - `pi-HQC-192`: KeyGen `141.0 us`, Encaps `480.5 us`, Decaps `684.0 us` (`pi`-gen: `170.0 us`).
+  - `pi-HQC-256`: KeyGen `270.0 us`, Encaps `841.0 us`, Decaps `1,214.0 us` (`pi`-gen: `257.0 us`).
+  - `pi-vault` C11 10 MiB file wall-clock: `9.70 ms` (`1,030.6 MiB/s`) encrypt, `9.54 ms` (`1,048.7 MiB/s`) decrypt.
+  - Live adversarial weak-key survival: `6,000 / 6,000` (100.00%) KEM survival, `0 / 292,000` inner `RM(1,7)^5` block failures.
+- **Zero-Dependency Node.js ES2022 MCP Server (`@brave-new/pivault-mcp` / `pivault-mcp.mjs`, Node >= 20):**
+  - Strictly offline by default (`pivault_keygen`, `pivault_seal`, `pivault_unseal`, `pivault_inspect`, `pihqc_self_test`). Optional zero-knowledge encrypted link tools (`pivault_share`, `pivault_fetch_share`) require explicit `PIVAULT_MCP_ALLOW_NETWORK=1` opt-in and pin strictly to `PIVAULT_API_BASE` (default `https://brave.new`).
+  - `pihqc_self_test` (all 3 KAT levels): `~28 ms`.
+  - `pivault_keygen` (`14,007 B` / `13.68 KiB` / `14.0 KB` pub; `17,271 B` / `16.87 KiB` / `17.3 KB` `0600` sec): `~12 ms`.
+  - `pivault_seal` / `pivault_unseal` (200 KiB multi-chunk payload): `~14 ms` / `~12 ms`.
+
+---
+
+## 7. Storage Architecture, Threat Model & Commercial Tiers (Golden Separation Rule)
+
+- **Default Local Lock / Unlock (Free):** Browser RAM only (`0 bytes` transmitted; works with Wi-Fi off; holds file in local RAM rather than disk streaming, so use native C11 `pi-vault` CLI for multi-hundred-MB or multi-GB files); `.pivault` + raw `.sec` (or optional `PIVSENC1` passphrase-wrapped `.sec.enc`) saved strictly to local disk. Reusing a recipient `.pub` leaves a stable 32-byte recipient fingerprint in the cleartext `.pivault` header; AEAD verifies confidentiality and 1-bit tamper resistance, NOT sender identity (no sender signature).
+- **Optional Encrypted Links (`brave.new/s/...#k=...`):** Protected by a 256-bit ephemeral URL seed + AES-256-GCM (anyone with the full link can decrypt; use recipient `.pub` mode for full asymmetric post-quantum protection). Sealed `.pivault` ciphertext stored in Cloudflare R2 (`WEUR`, Western Europe) under random 128-bit IDs (`free/` or `pro/`). Zero plaintext, zero filenames, zero file-decryption keys ever touch R2. Decryption key lives strictly in the client-only `#k=` URL fragment (RFC 3986). Single-threaded SQLite Durable Object (`VaultBlobDO`) linearizes reads (concurrent `GET`s return `[200, 410]`), purges R2 immediately after final read, schedules expiry `alarm()` purges, enforces a mandatory 2-day R2 bucket lifecycle rule on `free/`, and rate-limits anonymous uploads (10/hour per SHA-256 hashed IP).
+- **Billing & Metadata Honesty (`/plus`):** Only the `SHA-256` hash of your subscription token goes to Stripe; your browser sends the bearer token over TLS to `brave.new` to authorize uploads and billing (separate from file-decryption keys, which never leave your device). Stripe links payment identity to that hash, and Cloudflare processes your IP on upload.
+- **Free ($0 forever):** Pure local browser lock/unlock, `brave-new-offline.html`, open `pi-vault` C11 CLI, and local `pivault-mcp` server.
+- **`brave.new+` ($9/mo or $90/yr):** 88-character zero-knowledge `brave.new/s/...#k=...` links (human-click-gated against bot previews, atomic burn-after-reading / expiry) and 100 GB zero-knowledge ciphertext storage (Cloudflare R2, Western Europe / WEUR).
+- **Teams & AI Agents ($29/seat/mo):** Shared encrypted drop-links, retention policies, audit trails, and metered `pivault-mcp` automation.
+- **Enterprise (Inbound):** Bespoke Lean 4 formal verification, zkVM/PQC migration audits, and regulated FIPS/HSM builds (operated strictly separately from the open core under the Golden Separation Rule).
+
+---
+
+## 8. Honest Scope Boundaries and Mandatory Hybrid-First Rule
+
+1. **Hybrid-First Deployment:** `pi-HQC-256` is an experimental research construction (distinct from NIST-selected standard HQC). Never deploy standalone `pi-HQC` as the sole confidentiality mechanism prior to multi-year public cryptanalysis. Use `pi-vault` (`X25519 + ML-KEM-1024 + pi-HQC-256 + AES-256-GCM`) today: designed to stay confidential if two of the three key-establishment algorithms break, provided the third, your keys, and your device remain uncompromised.
+2. **Exact Lean 4 Proof Boundary:** Lean 4.36.0 (`4,071` LOC, `[propext, Classical.choice, Quot.sound]`) certifies worst-case inner-block `RM(1,7)^5` DFR (`< 2^-129 / 2^-192 / 2^-256`) over uniform `Equiv.Perm (Fin n)` across all valid fixed keys. Outside Lean 4: the `SHAKE256` ROM bridge, outer shortened `RS[n_1, k_rs]` algebraic decoder over `GF(256)`, C11/JS code equivalence, computational hardness (`2/3-QCSD-Parity`, `X25519`, `ML-KEM-1024`), QROM FO reductions, and compiled binary timing/side channels.
+3. **Implementation Timing Posture:** Browser JS uses WebCrypto `crypto.subtle` for AES-256-GCM and PBKDF2 plus a branchless 16-limb `Float64Array` X25519 ladder, while `pi-HQC` in JS is non-constant-time and JS engines do not offer hardware constant-time guarantees. For constant-time design, use the native C11 `pi-vault` CLI with OpenSSL (noting automated `dudect`/`ctgrind` verification is not yet in CI, cf. ePrint 2026/693).
+4. **Module-Lattice Reference:** Anthropic's primary public formalization repository is `https://github.com/anthropics/formal-math` (`lattices/`); FIPS 203 `ML-KEM-1024` is not practically broken today.

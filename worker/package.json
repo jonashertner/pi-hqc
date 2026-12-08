@@ -1,0 +1,19 @@
+{
+  "name": "brave-new-vault",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-knowledge Cloudflare Worker + R2 encrypted-link backend for brave.new+",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types",
+    "test": "node test/worker.test.mjs",
+    "check": "npm run typecheck && node test/check-config.mjs && npm test"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.1"
+  }
+}

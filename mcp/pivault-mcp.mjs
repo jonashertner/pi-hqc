@@ -3,9 +3,11 @@
  * pivault-mcp: Zero-Dependency Local MCP Server for pi-HQC & pi-vault (brave.new)
  *
  * Protocol: Model Context Protocol (MCP) JSON-RPC 2.0 over stdio
- * Runtime:  Node.js >= 19 (ES2022, zero npm dependencies)
+ * Runtime:  Node.js >= 20 (ES2022, zero npm dependencies)
  * Security:
- *   - 100% local execution, zero network calls, zero telemetry.
+ *   - Strictly offline by default (zero network calls, zero telemetry).
+ *   - Opt-in zero-knowledge link tools (pivault_share, pivault_fetch_share) require
+ *     PIVAULT_MCP_ALLOW_NETWORK=1 and strict PIVAULT_API_BASE origin pinning.
  *   - Secret keys (.sec) are created atomically with POSIX mode 0600 on disk
  *     and NEVER returned in JSON tool output or stdout.
  *   - Failed unseal operations never create or leave partial output on disk.
@@ -28,18 +30,24 @@ import {
   pihqcEncapsDerand,
   pihqcDecaps,
   pivaultKeyGen,
+  pivaultKeyGenFromSeed,
   pivaultInspect,
   pivaultEncrypt,
   pivaultDecrypt
 } from './crypto-engine.mjs';
 
 const SERVER_NAME = 'pivault-mcp';
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.0.1';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024 * 1024; // 256 MiB
 const MAX_RPC_FRAME_BYTES = 1024 * 1024;             // 1 MiB cap on incoming JSON-RPC frames
 const MAX_LSP_HEADER_BYTES = 4096;
+const SHARE_SEED_BYTES = 32;
+const SHARE_SEED_B64URL_LEN = 43;
+const SHARE_BLOB_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const SHARE_PATH_RE = /^\/s\/([A-Za-z0-9_-]{16,64})\/?$/;
+const DEFAULT_API_BASE = 'https://brave.new';
 
 // Exact canonical KAT digests verified bit-for-bit against C11 c/tests/test_pihqc.c
 const EXPECTED_KATS = Object.freeze({
@@ -635,6 +643,338 @@ function toolSelfTest() {
 }
 
 // ---------------------------------------------------------------------------
+// Opt-In Zero-Knowledge Encrypted Link Tools (Strictly Offline by Default)
+// ---------------------------------------------------------------------------
+
+function requireNetworkOptIn(toolName) {
+  if (process.env.PIVAULT_MCP_ALLOW_NETWORK !== '1') {
+    throw new Error(
+      `Network tool '${toolName}' is disabled by default to preserve air-gapped safety. ` +
+      `Set PIVAULT_MCP_ALLOW_NETWORK=1 in your MCP server environment to opt in.`
+    );
+  }
+}
+
+function getPinnedApiBase() {
+  const rawEnv = process.env.PIVAULT_API_BASE;
+  const isCustom = typeof rawEnv === 'string' && rawEnv.trim().length > 0;
+  const raw = isCustom ? rawEnv.trim() : DEFAULT_API_BASE;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid PIVAULT_API_BASE URL: '${raw}'`);
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('PIVAULT_API_BASE must be a clean origin without credentials, query, or fragment');
+  }
+  if (parsed.pathname !== '/' && parsed.pathname !== '') {
+    throw new Error('PIVAULT_API_BASE must be a clean origin without a path suffix');
+  }
+  if (parsed.protocol === 'https:') {
+    return { origin: parsed.origin };
+  }
+  if (
+    isCustom &&
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]')
+  ) {
+    return { origin: parsed.origin };
+  }
+  throw new Error(
+    `Refusing non-HTTPS PIVAULT_API_BASE '${raw}' (http:// is allowed only for explicit 127.0.0.1 / localhost local testing)`
+  );
+}
+
+function base64UrlEncode(bytes) {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function base64UrlDecode(str) {
+  if (typeof str !== 'string' || !/^[A-Za-z0-9_-]+$/.test(str)) {
+    throw new Error('Invalid base64url #k= seed fragment');
+  }
+  const pad = (4 - (str.length % 4)) % 4;
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(pad);
+  const raw = Buffer.from(b64, 'base64');
+  // Copy into dedicated unpooled ArrayBuffer so .fill(0) leaves zero heap copies
+  const out = Buffer.alloc(raw.length);
+  raw.copy(out);
+  raw.fill(0);
+  return out;
+}
+
+function assertPivaultContainer(bytes) {
+  const magic = PIVAULT_CONSTANTS.FILE_MAGIC;
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < PIVAULT_CONSTANTS.MIN_CONTAINER_BYTES) {
+    throw new Error(
+      `Invalid .pivault container: expected at least ${PIVAULT_CONSTANTS.MIN_CONTAINER_BYTES} bytes`
+    );
+  }
+  for (let i = 0; i < magic.length; i++) {
+    if (bytes[i] !== magic.charCodeAt(i)) {
+      throw new Error('Invalid .pivault container: missing PIVAULT1 header magic');
+    }
+  }
+}
+
+async function readBoundedResponseBytes(res, maxBytes) {
+  const rawLen = res.headers.get('content-length');
+  if (rawLen !== null && /^\d+$/.test(rawLen)) {
+    const declared = Number(rawLen);
+    if (declared > maxBytes) {
+      throw new Error(`Remote ciphertext exceeds PIVAULT_MCP_MAX_BYTES (${declared} > ${maxBytes} bytes)`);
+    }
+  }
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new Error(`Remote ciphertext exceeds PIVAULT_MCP_MAX_BYTES (${buf.byteLength} > ${maxBytes} bytes)`);
+    }
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Remote ciphertext exceeds PIVAULT_MCP_MAX_BYTES (${total} > ${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    out.set(chunks[i], off);
+    off += chunks[i].byteLength;
+  }
+  return out;
+}
+
+async function toolShare(args) {
+  requireNetworkOptIn('pivault_share');
+  const pinned = getPinnedApiBase();
+  const inputResolved = resolveConfinedPath(args?.input_path, 'input_path');
+  const inputPath = inputResolved.canonicalPath;
+
+  const ttlRaw = args?.ttlSeconds ?? args?.ttl_seconds;
+  let ttlSeconds = null;
+  if (ttlRaw !== undefined && ttlRaw !== null) {
+    if (typeof ttlRaw !== 'number' || !Number.isInteger(ttlRaw) || ttlRaw < 60 || ttlRaw > 315360000) {
+      throw new Error('Invalid ttlSeconds: expected integer between 60 and 315360000');
+    }
+    ttlSeconds = ttlRaw;
+  }
+
+  const maxDlRaw = args?.maxDownloads ?? args?.max_downloads;
+  let maxDownloads = null;
+  if (maxDlRaw !== undefined && maxDlRaw !== null) {
+    if (typeof maxDlRaw !== 'number' || !Number.isInteger(maxDlRaw) || maxDlRaw < 1 || maxDlRaw > 10000) {
+      throw new Error('Invalid maxDownloads: expected integer between 1 and 10000');
+    }
+    maxDownloads = maxDlRaw;
+  }
+
+  const maxBytes = getMaxPayloadBytes();
+  const ptBuf = readFileNoFollow(inputPath, { maxBytes, label: 'plaintext input file' });
+  const seed = Buffer.alloc(SHARE_SEED_BYTES);
+  crypto.randomFillSync(seed);
+
+  let secBytes = null;
+  try {
+    const ptBytes = new Uint8Array(ptBuf.buffer, ptBuf.byteOffset, ptBuf.byteLength);
+    const kp = pivaultKeyGenFromSeed(seed);
+    secBytes = kp.secFile;
+    const sealed = await pivaultEncrypt(kp.pubFile, ptBytes);
+    // Scrub plaintext and ephemeral secret key immediately BEFORE any network I/O
+    ptBuf.fill(0);
+    secBytes.fill(0);
+    secBytes = null;
+
+    const ct = sealed.sealedBytes;
+    assertPivaultContainer(ct);
+
+    const headers = {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(ct.byteLength)
+    };
+    const bearer = typeof process.env.PIVAULT_TOKEN === 'string' ? process.env.PIVAULT_TOKEN.trim() : '';
+    if (bearer) {
+      headers.Authorization = `Bearer ${bearer}`;
+    }
+    if (ttlSeconds !== null) {
+      headers['X-Vault-Ttl'] = String(ttlSeconds);
+      headers['X-TTL-Seconds'] = String(ttlSeconds);
+    }
+    if (maxDownloads !== null) {
+      headers['X-Vault-Max-Downloads'] = String(maxDownloads);
+      headers['X-Max-Downloads'] = String(maxDownloads);
+    }
+
+    const res = await fetch(`${pinned.origin}/api/v1/blobs`, {
+      method: 'POST',
+      headers,
+      body: ct,
+      redirect: 'error'
+    });
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      const msg = data && typeof data.error === 'string' ? data.error : `Vault upload failed (HTTP ${res.status})`;
+      throw new Error(msg);
+    }
+    if (!data || typeof data.id !== 'string' || !SHARE_BLOB_ID_RE.test(data.id)) {
+      throw new Error('Vault API returned an invalid blob identifier');
+    }
+
+    const keyFragment = base64UrlEncode(seed);
+    const shareUrl = `${pinned.origin}/s/${encodeURIComponent(data.id)}#k=${keyFragment}`;
+
+    return {
+      shareUrl,
+      blobId: data.id,
+      deleteToken: typeof data.deleteToken === 'string' ? data.deleteToken : null,
+      expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : null,
+      maxDownloads: typeof data.maxDownloads === 'number' ? data.maxDownloads : (maxDownloads ?? 1),
+      bytes: typeof data.bytes === 'number' ? data.bytes : ct.byteLength,
+      header_sha3_256: sealed.headerSha3_256,
+      recipient_fingerprint_sha3_256: kp.fingerprint
+    };
+  } finally {
+    ptBuf.fill(0);
+    seed.fill(0);
+    if (secBytes) secBytes.fill(0);
+  }
+}
+
+async function toolFetchShare(args) {
+  requireNetworkOptIn('pivault_fetch_share');
+  const pinned = getPinnedApiBase();
+  const rawShareUrl = requireNonEmptyString(args?.share_url ?? args?.shareUrl, 'share_url');
+  const outputResolved = resolveConfinedPath(args?.output_path ?? args?.outputPath, 'output_path');
+  const force = Boolean(args?.force);
+  const outputPath = outputResolved.canonicalPath;
+
+  // Validate target output path BEFORE hitting the network so a bad path never burns a single-read link
+  assertTargetWritable(outputPath, force, 'output file');
+
+  let parsed;
+  try {
+    parsed = new URL(rawShareUrl);
+  } catch {
+    throw new Error('Invalid share_url: expected https://brave.new/s/<id>#k=<43-char-seed>');
+  }
+
+  if (parsed.origin !== pinned.origin) {
+    throw new Error(
+      `Refusing share_url origin '${parsed.origin}': does not match pinned PIVAULT_API_BASE origin '${pinned.origin}'`
+    );
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Refusing share_url containing embedded credentials');
+  }
+
+  const pathMatch = SHARE_PATH_RE.exec(parsed.pathname);
+  if (!pathMatch) {
+    throw new Error('Invalid share_url path: expected /s/<id>');
+  }
+  const blobId = pathMatch[1];
+
+  const rawHash = parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash;
+  const hashParams = new URLSearchParams(rawHash);
+  const keyFragment = hashParams.get('k');
+  if (!keyFragment || keyFragment.length !== SHARE_SEED_B64URL_LEN) {
+    throw new Error(`Invalid #k= seed fragment: expected ${SHARE_SEED_B64URL_LEN} base64url chars`);
+  }
+
+  const seed = base64UrlDecode(keyFragment);
+  let secBytes = null;
+  let plaintext = null;
+  try {
+    if (seed.byteLength !== SHARE_SEED_BYTES) {
+      throw new Error(`Invalid #k= seed byte length: expected ${SHARE_SEED_BYTES} bytes`);
+    }
+
+    // Fetch strictly <origin>/api/v1/blobs/<id> with ZERO fragment, ZERO query, and redirect disabled
+    const fetchUrl = `${pinned.origin}/api/v1/blobs/${encodeURIComponent(blobId)}`;
+    const res = await fetch(fetchUrl, {
+      method: 'GET',
+      redirect: 'error'
+    });
+    if (res.status === 410) {
+      throw new Error('Encrypted link has expired or burned after reading (HTTP 410)');
+    }
+    if (res.status === 404) {
+      throw new Error('Encrypted link not found (HTTP 404)');
+    }
+    if (!res.ok) {
+      throw new Error(`Failed to fetch encrypted blob (HTTP ${res.status})`);
+    }
+
+    const ctBytes = await readBoundedResponseBytes(res, getMaxPayloadBytes());
+    assertPivaultContainer(ctBytes);
+
+    const t0 = performance.now();
+    const derived = pivaultKeyGenFromSeed(seed);
+    secBytes = derived.secFile;
+    const dec = await pivaultDecrypt(secBytes, ctBytes);
+    secBytes.fill(0);
+    secBytes = null;
+
+    plaintext = dec.plaintext;
+    const plaintextSha256 = crypto.createHash('sha256').update(plaintext).digest('hex');
+
+    writeFileExactMode(outputPath, plaintext, 0o600, {
+      force,
+      label: 'output file',
+      realRoot: outputResolved.realRoot
+    });
+
+    const elapsedMs = Number((performance.now() - t0).toFixed(2));
+    const remHeader = res.headers.get('x-vault-downloads-remaining');
+    const downloadsRemaining = remHeader !== null && /^\d+$/.test(remHeader) ? Number(remHeader) : null;
+
+    return {
+      output_path: outputPath,
+      blobId,
+      plaintext_bytes: dec.plaintextBytes,
+      plaintext_sha256: plaintextSha256,
+      chunks: dec.chunks,
+      header_sha3_256: dec.headerSha3_256,
+      recipient_fingerprint_sha3_256: dec.recipientFingerprint,
+      downloadsRemaining,
+      expiresAt: res.headers.get('x-vault-expires-at'),
+      elapsed_ms: elapsedMs,
+      verified: true
+    };
+  } finally {
+    seed.fill(0);
+    if (secBytes) secBytes.fill(0);
+    if (plaintext) plaintext.fill(0);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // MCP Tool & Resource Definitions
 // ---------------------------------------------------------------------------
 
@@ -772,6 +1112,71 @@ const TOOLS = [
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false
+    }
+  },
+  {
+    name: 'pivault_share',
+    description:
+      'Opt-in zero-knowledge encrypted link upload (requires PIVAULT_MCP_ALLOW_NETWORK=1). Encrypts a local file inside PIVAULT_MCP_ROOT with a fresh random 32-byte ephemeral seed, uploads ONLY the .pivault ciphertext to PIVAULT_API_BASE/api/v1/blobs, and returns a shareUrl whose #k= seed stays strictly client-side.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        input_path: {
+          type: 'string',
+          description: 'Path to the local regular file inside PIVAULT_MCP_ROOT to encrypt and share.'
+        },
+        ttlSeconds: {
+          type: 'integer',
+          minimum: 60,
+          maximum: 315360000,
+          description: 'Optional retention TTL in seconds (60..86400 free; up to 315360000 with PIVAULT_TOKEN).'
+        },
+        maxDownloads: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 10000,
+          description: 'Optional maximum read count before atomic burn (default: 1).'
+        }
+      },
+      required: ['input_path'],
+      additionalProperties: false
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    }
+  },
+  {
+    name: 'pivault_fetch_share',
+    description:
+      'Opt-in zero-knowledge encrypted link fetch & local decrypt (requires PIVAULT_MCP_ALLOW_NETWORK=1). Validates share_url against pinned PIVAULT_API_BASE (preventing SSRF), strips #k= before HTTP GET, authenticates and decrypts locally, and atomically writes verified plaintext inside PIVAULT_MCP_ROOT with mode 0600.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        share_url: {
+          type: 'string',
+          description: 'Zero-knowledge share URL matching <PIVAULT_API_BASE>/s/<id>#k=<43-char-seed>.'
+        },
+        output_path: {
+          type: 'string',
+          description: 'Path inside PIVAULT_MCP_ROOT where verified plaintext will be written (mode 0600).'
+        },
+        force: {
+          type: 'boolean',
+          description: 'Allow overwriting an existing regular output file (default: false).',
+          default: false
+        }
+      },
+      required: ['share_url', 'output_path'],
+      additionalProperties: false
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true
     }
   }
 ];
@@ -925,6 +1330,12 @@ async function handleRequest(msg) {
               break;
             case 'pihqc_self_test':
               result = toolSelfTest();
+              break;
+            case 'pivault_share':
+              result = await toolShare(toolArgs);
+              break;
+            case 'pivault_fetch_share':
+              result = await toolFetchShare(toolArgs);
               break;
             default:
               sendError(id, -32602, `Unknown tool: ${String(toolName)}`);

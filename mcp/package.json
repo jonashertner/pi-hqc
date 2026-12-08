@@ -1,0 +1,38 @@
+{
+  "name": "@brave-new/pivault-mcp",
+  "version": "1.0.1",
+  "description": "Zero-dependency local MCP server for brave.new pi-vault triple-hybrid post-quantum file encryption (X25519 + NIST FIPS 203 ML-KEM-1024 + Lean-4-certified pi-HQC-256 + AES-256-GCM)",
+  "type": "module",
+  "bin": {
+    "pivault-mcp": "./pivault-mcp.mjs"
+  },
+  "files": [
+    "pivault-mcp.mjs",
+    "crypto-engine.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jonashertner/pi-hqc.git",
+    "directory": "mcp"
+  },
+  "homepage": "https://brave.new/",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "post-quantum",
+    "pqc",
+    "pi-hqc",
+    "ml-kem",
+    "x25519",
+    "encryption",
+    "brave-new"
+  ],
+  "scripts": {
+    "test": "node test_mcp.mjs"
+  }
+}

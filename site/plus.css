@@ -1,0 +1,827 @@
+/* ==========================================================================
+   brave.new+ Commercial & Zero-Knowledge Billing Companion Stylesheet
+   Drop-in companion to /styles.css.
+   100% inherited tokens: pure #ffffff gallery white / #080809 Night,
+   concentric double-bezel cards, Newsreader + InterTight + IBM Plex Mono,
+   zero blue hexes, WCAG 2.2 AAA (>= 7:1), responsive 320px .. 2560px.
+   ========================================================================== */
+
+.plus-nav-pill {
+  text-decoration: none;
+  color: var(--ink);
+  transition: border-color 150ms ease, background-color 150ms ease, transform 75ms ease;
+}
+
+.plus-nav-pill:hover {
+  border-color: var(--line-strong);
+  background: var(--well-bg);
+  text-decoration: none;
+}
+
+.plus-nav-pill:active {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   HERO
+   ========================================================================== */
+.plus-hero {
+  padding: clamp(2.4rem, 6vw, 4.6rem) 0 clamp(1.8rem, 4vw, 2.8rem);
+}
+
+.plus-hero-inner {
+  max-width: 52rem;
+}
+
+.plus-eyebrow {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 13px;
+  margin-bottom: 1.3rem;
+  border-radius: 999px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--well-bg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--quiet);
+}
+
+.plus-eyebrow .jade-dot {
+  margin-top: 0.44em;
+}
+
+.plus-eyebrow-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+}
+
+.plus-hero .hero-title {
+  max-width: none;
+  font-size: clamp(2.85rem, 5.1vw, 4.5rem);
+}
+
+.plus-hero .hero-aside {
+  margin-top: 0.72rem;
+}
+
+.plus-hero .hero-lead {
+  margin-top: 1.45rem;
+  max-width: 58ch;
+}
+
+/* ==========================================================================
+   FREE REFERENCE STRIP & 3-COLUMN TIER SELECTOR
+   ========================================================================== */
+.plus-plans-section {
+  padding: 0 0 clamp(3rem, 6vw, 4.8rem);
+}
+
+.plus-free-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 13px 16px;
+  margin-bottom: clamp(1.25rem, 2.5vw, 1.75rem);
+  border-radius: 14px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--well-bg);
+}
+
+.plus-free-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  flex: 1 1 28rem;
+}
+
+.plus-free-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--card-bg);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.plus-free-text {
+  font-size: 0.85rem;
+  line-height: 1.54;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.plus-free-text code {
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+.plus-free-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.84rem;
+  font-weight: 520;
+  white-space: nowrap;
+}
+
+.plus-tiers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 1.4rem);
+  align-items: stretch;
+}
+
+.plus-tiers-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plus-tier-tray {
+  display: flex;
+}
+
+.plus-tier-featured {
+  border-color: var(--line-strong);
+}
+
+.plus-tier-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: clamp(20px, 2.4vw, 26px);
+  gap: 16px;
+}
+
+.plus-tier-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.plus-tier-kicker {
+  font-family: var(--serif);
+  font-size: 1.32rem;
+  font-weight: 500;
+  font-variation-settings: "opsz" 28;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.plus-mono-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--well-bg);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.plus-billing-switch {
+  margin-bottom: 0;
+}
+
+.plus-billing-switch[data-active="yearly"] .seg-thumb {
+  transform: translateX(100%);
+}
+
+.plus-price-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plus-price-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plus-price-figure {
+  font-family: var(--serif);
+  font-size: clamp(2.15rem, 3.2vw, 2.75rem);
+  font-weight: 400;
+  font-variation-settings: "opsz" 48;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.plus-price-unit {
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
+
+.plus-price-sub {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--quiet);
+}
+
+/* Seat Stepper (Teams 2..100) */
+.seat-stepper-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--well-bg);
+}
+
+.seat-stepper-label {
+  font-size: 0.84rem;
+  font-weight: 540;
+  color: var(--ink);
+}
+
+.seat-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--card-bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 75ms ease;
+}
+
+.stepper-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--tint);
+}
+
+.stepper-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.stepper-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.stepper-input {
+  width: 58px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--card-bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.stepper-input::-webkit-inner-spin-button,
+.stepper-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.plus-feature-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1 1 auto;
+}
+
+.plus-feature-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 0.87rem;
+  line-height: 1.5;
+  color: var(--quiet);
+}
+
+.plus-feature-list li::before {
+  content: "";
+  position: absolute;
+  top: 0.56em;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--jade);
+}
+
+.plus-feature-list strong {
+  color: var(--ink);
+  font-weight: 580;
+}
+
+.plus-feature-list code {
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+.plus-tier-foot {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.plus-tier-cta {
+  width: 100%;
+}
+
+/* ==========================================================================
+   STEP 1 CHECKOUT STAGE & SUBSCRIBER VERIFICATION CARDS
+   ========================================================================== */
+.plus-stage-section {
+  padding: 0 0 clamp(2.4rem, 5vw, 3.8rem);
+}
+
+.plus-stage-card {
+  padding: clamp(20px, 3vw, 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plus-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.plus-step-kicker {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--quiet);
+  margin-bottom: 4px;
+}
+
+.plus-stage-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(1.55rem, 2.6vw, 2.05rem);
+  font-variation-settings: "opsz" 36;
+  letter-spacing: -0.028em;
+  line-height: 1.12;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.plus-stage-lead {
+  margin: 0;
+  max-width: 66ch;
+  font-size: 0.92rem;
+  line-height: 1.56;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.plus-stage-lead strong,
+.plus-stage-lead code {
+  color: var(--ink);
+}
+
+.token-vault-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-mid);
+  background: var(--well-bg);
+}
+
+.token-vault-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.token-vault-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--quiet);
+}
+
+.plus-inline-whisper {
+  min-height: 32px;
+  font-size: 0.8rem;
+}
+
+.token-vault-val {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--card-bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: clamp(0.84rem, 1.3vw, 0.96rem);
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: all;
+}
+
+.token-vault-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plus-stage-card .lock-receipt-row {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.plus-hash-detail {
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plus-warning-box {
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--bezel-inner-line);
+  border-left: 2.5px solid var(--btn-bg);
+  background: var(--well-bg);
+  font-size: 0.85rem;
+  line-height: 1.54;
+  color: var(--quiet);
+}
+
+.plus-warning-box strong,
+.plus-warning-box code {
+  color: var(--ink);
+}
+
+.plus-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.check-row strong,
+.check-row code {
+  color: var(--ink);
+}
+
+.check-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--btn-bg);
+  cursor: pointer;
+}
+
+.check-row-required {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bezel-inner-line);
+  background: var(--well-bg);
+  color: var(--ink);
+}
+
+.plus-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.btn:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Existing Subscriber Input & Status Receipt */
+.token-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 44rem;
+}
+
+.token-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line-mid);
+  background: var(--well-bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 16px;
+  line-height: 1.4;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.token-input::placeholder {
+  color: var(--quiet);
+}
+
+.token-input:focus {
+  border-color: var(--btn-bg);
+  background: var(--card-bg);
+}
+
+.plus-status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.plus-rotate-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-mid);
+  background: var(--well-bg);
+}
+
+.plus-rotate-hash {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--quiet);
+}
+
+.plus-rotate-hash code {
+  color: var(--ink);
+}
+
+.plus-footer-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.plus-footer-links a {
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   WHERE EVERYTHING LIVES (4-CARD ZERO-KNOWLEDGE STORAGE ARCHITECTURE)
+   ========================================================================== */
+.plus-arch-title {
+  margin-bottom: 0.55rem;
+}
+
+.plus-arch-lead {
+  margin-bottom: 1.5rem;
+}
+
+.plus-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.plus-arch-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plus-arch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 16px;
+}
+
+.plus-arch-top {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.plus-arch-top .kv-label {
+  margin-bottom: 0;
+}
+
+.plus-arch-tag {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.plus-arch-body {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.52;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.plus-arch-body code {
+  font-size: 0.9em;
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   PRINTABLE ARCHIVAL ACCESS TOKEN SHEET (@media print ONLY)
+   ========================================================================== */
+@media print {
+  .plus-token-print-box {
+    margin: 12px 0;
+    padding: 14px 16px;
+    border: 1.5px solid #0b0b0b;
+    font-family: var(--mono);
+    font-size: 11pt;
+    line-height: 1.5;
+    word-break: break-all;
+    color: #0b0b0b;
+    background: #ffffff;
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE BREAKPOINTS (320px .. 2560px)
+   ========================================================================== */
+@media (max-width: 1180px) {
+  .plus-footer-inner {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 8px 16px;
+  }
+  .plus-footer-inner .footer-brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .plus-footer-inner .plus-footer-links {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .plus-footer-inner .footer-credit {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 1024px) {
+  .plus-arch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .plus-tiers-grid {
+    grid-template-columns: 1fr;
+    gap: 1.15rem;
+  }
+  .plus-tier-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .plus-footer-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .plus-footer-inner .plus-footer-links {
+    justify-self: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .plus-eyebrow {
+    border-radius: 14px;
+    padding: 7px 12px;
+    font-size: 11px;
+  }
+  .plus-eyebrow .meta-dot {
+    display: none;
+  }
+  .plus-eyebrow-text {
+    gap: 3px 12px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .stepper-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .stepper-input {
+    height: 44px;
+  }
+  .plus-inline-whisper {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .plus-arch-grid {
+    grid-template-columns: 1fr;
+  }
+  .plus-stage-card {
+    padding: 16px;
+  }
+  .token-input-row {
+    flex-direction: column;
+  }
+  .plus-stage-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .plus-stage-actions .btn,
+  .plus-stage-actions .whisper-link {
+    width: 100%;
+    justify-content: center;
+  }
+  .lock-receipt-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .lock-receipt-detail {
+    text-align: left;
+  }
+}

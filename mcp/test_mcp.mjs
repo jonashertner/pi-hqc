@@ -24,6 +24,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,7 +184,7 @@ async function main() {
     console.log('=========================================================================');
 
     // 1. Initialize handshake
-    console.log('\n[1/8] Testing MCP initialize + notifications/initialized + ping...');
+    console.log('\n[1/9] Testing MCP initialize + notifications/initialized + ping...');
     const initResp = await client.request('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
@@ -191,14 +192,15 @@ async function main() {
     });
     assert.equal(initResp.error, undefined);
     assert.equal(initResp.result.serverInfo.name, 'pivault-mcp');
+    assert.equal(initResp.result.serverInfo.version, '1.0.1');
     assert.equal(initResp.result.protocolVersion, '2024-11-05');
     client.notify('notifications/initialized');
     const pingResp = await client.request('ping');
     assert.equal(pingResp.error, undefined);
     console.log('  [PASS] MCP handshake and ping succeeded.');
 
-    // 2. Tools & Resources listing + destructiveHint verification
-    console.log('\n[2/8] Testing tools/list (annotations), resources/list, and resources/read...');
+    // 2. Tools & Resources listing + destructiveHint & openWorldHint verification
+    console.log('\n[2/9] Testing tools/list (annotations), resources/list, and resources/read...');
     const toolsResp = await client.request('tools/list');
     const toolMap = new Map(toolsResp.result.tools.map((t) => [t.name, t]));
     const toolNames = toolsResp.result.tools.map((t) => t.name);
@@ -207,21 +209,26 @@ async function main() {
       'pivault_seal',
       'pivault_unseal',
       'pivault_inspect',
-      'pihqc_self_test'
+      'pihqc_self_test',
+      'pivault_share',
+      'pivault_fetch_share'
     ]);
     assert.equal(toolMap.get('pivault_keygen').annotations.destructiveHint, true);
     assert.equal(toolMap.get('pivault_seal').annotations.destructiveHint, true);
     assert.equal(toolMap.get('pivault_unseal').annotations.destructiveHint, true);
     assert.equal(toolMap.get('pivault_inspect').annotations.destructiveHint, false);
     assert.equal(toolMap.get('pihqc_self_test').annotations.destructiveHint, false);
+    assert.equal(toolMap.get('pivault_share').annotations.openWorldHint, true);
+    assert.equal(toolMap.get('pivault_fetch_share').annotations.openWorldHint, true);
+    assert.equal(toolMap.get('pivault_fetch_share').annotations.destructiveHint, true);
     const resList = await client.request('resources/list');
     assert.equal(resList.result.resources.length, 3);
     const resRead = await client.request('resources/read', { uri: 'brave-new://kats/canonical' });
     assert.ok(resRead.result.contents[0].text.includes('7fbb9dd938fc6152'));
-    console.log('  [PASS] All 5 tools (with accurate destructiveHint annotations) and 3 resources verified.');
+    console.log('  [PASS] All 7 tools (with accurate destructiveHint/openWorldHint annotations) and 3 resources verified.');
 
     // 3. pihqc_self_test
-    console.log('\n[3/8] Testing pihqc_self_test (bit-exact pi-HQC-128/192/256 KATs)...');
+    console.log('\n[3/9] Testing pihqc_self_test (bit-exact pi-HQC-128/192/256 KATs)...');
     const stResp = await client.request('tools/call', { name: 'pihqc_self_test', arguments: {} });
     assert.equal(stResp.result.isError, false);
     const stData = stResp.result.structuredContent;
@@ -232,7 +239,7 @@ async function main() {
     console.log(`  [PASS] All 3 pi-HQC KATs matched C11 digests bit-for-bit (${stData.elapsed_ms} ms).`);
 
     // 4. pivault_keygen security audit (0600 mode + ZERO secret material in stdout!)
-    console.log('\n[4/8] Testing pivault_keygen (0600 perms + ZERO secret leakage in stdout)...');
+    console.log('\n[4/9] Testing pivault_keygen (0600 perms + ZERO secret leakage in stdout)...');
     const keyPrefix = path.join(tmpDir, 'alice');
     const kgResp = await client.request('tools/call', {
       name: 'pivault_keygen',
@@ -275,7 +282,7 @@ async function main() {
     console.log(`  [PASS] Keypair generated (0600 verified, 0 secret bytes in stdout, overwrite guard OK, ${kg.elapsed_ms} ms).`);
 
     // 5. pivault_seal -> pivault_inspect -> pivault_unseal
-    console.log('\n[5/8] Testing pivault_seal -> pivault_inspect -> pivault_unseal (200 KiB payload)...');
+    console.log('\n[5/9] Testing pivault_seal -> pivault_inspect -> pivault_unseal (200 KiB payload)...');
     const ptPath = path.join(tmpDir, 'payload.bin');
     const sealedPath = path.join(tmpDir, 'payload.bin.pivault');
     const restoredPath = path.join(tmpDir, 'payload.restored.bin');
@@ -316,7 +323,7 @@ async function main() {
     console.log(`  [PASS] Seal (${seal.elapsed_ms} ms) -> Inspect -> Unseal (${unseal.elapsed_ms} ms) bit-exact SHA-256 match.`);
 
     // 6. Adversarial 1-bit tamper rejection
-    console.log('\n[6/8] Testing 1-bit tamper rejection (must reject & leave ZERO partial output)...');
+    console.log('\n[6/9] Testing 1-bit tamper rejection (must reject & leave ZERO partial output)...');
     const tamperedPath = path.join(tmpDir, 'tampered.pivault');
     const tamperedOut = path.join(tmpDir, 'tampered.restored.bin');
     const rawSealed = fs.readFileSync(sealedPath);
@@ -332,7 +339,7 @@ async function main() {
     console.log('  [PASS] 1-bit pi-HQC ciphertext flip cleanly rejected with zero partial output.');
 
     // 7. Adversarial hardening tests: dangling symlinks, path traversal, FIFO, size caps, >1 MiB RPC frame
-    console.log('\n[7/8] Testing hardening (dangling symlinks, root confinement, FIFO, size caps, >1 MiB RPC frame)...');
+    console.log('\n[7/9] Testing hardening (dangling symlinks, root confinement, FIFO, size caps, >1 MiB RPC frame)...');
 
     // 7a. Dangling symlink overwrite MUST fail with BOTH force: false and force: true
     const danglingTarget = path.join(tmpDir, 'dangling_target_must_not_exist');
@@ -480,7 +487,7 @@ async function main() {
     console.log('  [PASS] Dangling symlinks, traversal/escape, FIFO, key/payload size caps, atomic 0600 overwrite, orphan cleanup, and >1 MiB RPC cap all verified.');
 
     // 8. Bidirectional Cross-Interop with Native C11 pi-vault
-    console.log('\n[8/8] Testing bidirectional cross-interop with native C11 pi-vault...');
+    console.log('\n[8/9] Testing bidirectional cross-interop with native C11 pi-vault...');
     const nativeBin = buildTempNativePivault(tmpDir);
 
     // Direction A: MCP-sealed file decrypted by native C11 pi-vault
@@ -507,9 +514,241 @@ async function main() {
     assert.equal(fs.statSync(mcpFromCPath).mode & 0o777, 0o600);
     console.log('  [PASS] Native C11 pi-vault <-> pivault-mcp bidirectional interop bit-exact (0600 verified)!');
 
+    // 9. Opt-in Zero-Knowledge Encrypted Link Tools (Offline Gate, SSRF, Confinement & End-to-End Round-Trip)
+    console.log('\n[9/9] Testing pivault_share & pivault_fetch_share (offline default gate, SSRF block, zero-#k= leak, E2E round-trip)...');
+
+    // Verify package.json & zero em dashes across all mcp files
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    assert.equal(pkg.name, '@brave-new/pivault-mcp');
+    assert.equal(pkg.version, '1.0.1');
+    assert.equal(pkg.license, 'CC0-1.0');
+    assert.equal(pkg.type, 'module');
+    assert.equal(pkg.bin['pivault-mcp'], './pivault-mcp.mjs');
+    assert.equal(pkg.dependencies, undefined, 'MCP package must have zero npm dependencies');
+    for (const fname of ['package.json', 'pivault-mcp.mjs', 'crypto-engine.mjs', 'test_mcp.mjs', 'README.md']) {
+      const text = fs.readFileSync(path.join(__dirname, fname), 'utf8');
+      assert.equal((text.match(/\u2014/g) || []).length, 0, `EM DASH found in mcp/${fname}`);
+    }
+
+    // 9a. Offline default client MUST reject both network tools before touching network!
+    const offShare = await client.request('tools/call', {
+      name: 'pivault_share',
+      arguments: { input_path: ptPath }
+    });
+    assert.equal(offShare.result.isError, true);
+    assert.match(offShare.result.content[0].text, /PIVAULT_MCP_ALLOW_NETWORK=1/);
+
+    const offFetch = await client.request('tools/call', {
+      name: 'pivault_fetch_share',
+      arguments: {
+        share_url: `https://brave.new/s/AbCdEfGhIjKlMnOpQrStUv#k=${'A'.repeat(43)}`,
+        output_path: path.join(tmpDir, 'offline_blocked.bin')
+      }
+    });
+    assert.equal(offFetch.result.isError, true);
+    assert.match(offFetch.result.content[0].text, /PIVAULT_MCP_ALLOW_NETWORK=1/);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'offline_blocked.bin')), false);
+
+    // 9b. Spin up local loopback mock brave.new /api/v1/blobs server
+    const blobStore = new Map();
+    const capturedHttp = [];
+    const mockServer = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        capturedHttp.push({
+          method: req.method,
+          url: req.url,
+          headers: { ...req.headers },
+          rawHeaders: [...req.rawHeaders],
+          body
+        });
+
+        if (req.method === 'POST' && req.url === '/api/v1/blobs') {
+          if (body.subarray(0, 8).toString('ascii') !== 'PIVAULT1') {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Missing PIVAULT1 header' }));
+            return;
+          }
+          const id = 'McPTestBlobId0123456789';
+          const maxDl = Number(req.headers['x-max-downloads'] || req.headers['x-vault-max-downloads'] || 1);
+          const expiresAt = new Date(Date.now() + 86400 * 1000).toISOString();
+          blobStore.set(id, { bytes: body, remaining: maxDl, expiresAt });
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            id,
+            shareUrlBase: `http://127.0.0.1:${mockPort}/s/${id}`,
+            bytes: body.length,
+            expiresAt,
+            maxDownloads: maxDl,
+            deleteToken: 'del_tok_mock_0123456789abcdef',
+            tier: req.headers.authorization ? 'pro' : 'free_trial'
+          }));
+          return;
+        }
+
+        const mGet = /^\/api\/v1\/blobs\/([A-Za-z0-9_-]{16,64})$/.exec(req.url || '');
+        if (req.method === 'GET' && mGet) {
+          const entry = blobStore.get(mGet[1]);
+          if (!entry) {
+            res.writeHead(404, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Not found' }));
+            return;
+          }
+          if (entry.remaining <= 0) {
+            res.writeHead(410, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Gone' }));
+            return;
+          }
+          entry.remaining--;
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(entry.bytes.length),
+            'X-Vault-Downloads-Remaining': String(entry.remaining),
+            'X-Vault-Expires-At': entry.expiresAt
+          });
+          res.end(entry.bytes);
+          return;
+        }
+
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    const mockPort = mockServer.address().port;
+    const mockBase = `http://127.0.0.1:${mockPort}`;
+    const testBearer = 'bn_pro_mcp_loopback_test_token_0123456789abcdef';
+
+    const netClient = new McpStdioClient(SERVER_PATH, {
+      PIVAULT_MCP_ROOT: tmpDir,
+      PIVAULT_MCP_ALLOW_NETWORK: '1',
+      PIVAULT_API_BASE: mockBase,
+      PIVAULT_TOKEN: testBearer
+    });
+
+    try {
+      const shareSrcPath = path.join(tmpDir, 'share-secret.txt');
+      const secretPayload = Buffer.from(
+        'MCP_ZERO_KNOWLEDGE_ROUNDTRIP_SENTINEL_2026: X25519 + ML-KEM-1024 + pi-HQC-256\n' +
+        crypto.randomBytes(8192).toString('hex')
+      );
+      fs.writeFileSync(shareSrcPath, secretPayload);
+      const shareSrcSha256 = sha256File(shareSrcPath);
+
+      // 9c. SSRF host/port mismatch MUST be rejected with ZERO HTTP requests!
+      const ssrf1 = await netClient.request('tools/call', {
+        name: 'pivault_fetch_share',
+        arguments: {
+          share_url: `https://evil.example/s/McPTestBlobId0123456789#k=${'A'.repeat(43)}`,
+          output_path: path.join(tmpDir, 'ssrf1.bin')
+        }
+      });
+      assert.equal(ssrf1.result.isError, true);
+      assert.match(ssrf1.result.content[0].text, /origin/i);
+
+      const ssrf2 = await netClient.request('tools/call', {
+        name: 'pivault_fetch_share',
+        arguments: {
+          share_url: `http://127.0.0.1:9/s/McPTestBlobId0123456789#k=${'A'.repeat(43)}`,
+          output_path: path.join(tmpDir, 'ssrf2.bin')
+        }
+      });
+      assert.equal(ssrf2.result.isError, true);
+      assert.equal(capturedHttp.length, 0, 'SSRF attempts must NEVER emit any HTTP request');
+
+      // 9d. Path escape outside PIVAULT_MCP_ROOT rejected on pivault_share
+      const escShare = await netClient.request('tools/call', {
+        name: 'pivault_share',
+        arguments: { input_path: outsideFile }
+      });
+      assert.equal(escShare.result.isError, true);
+      assert.equal(capturedHttp.length, 0);
+
+      // 9e. Full E2E pivault_share upload
+      const shareResp = await netClient.request('tools/call', {
+        name: 'pivault_share',
+        arguments: {
+          input_path: shareSrcPath,
+          ttlSeconds: 604800,
+          maxDownloads: 2
+        }
+      });
+      assert.equal(shareResp.result.isError, false, `pivault_share failed: ${shareResp.result.content[0].text}`);
+      const shared = shareResp.result.structuredContent;
+      assert.equal(shared.blobId, 'McPTestBlobId0123456789');
+      assert.equal(shared.deleteToken, 'del_tok_mock_0123456789abcdef');
+      assert.equal(shared.maxDownloads, 2);
+      assert.ok(shared.shareUrl.startsWith(`${mockBase}/s/${shared.blobId}#k=`));
+      const keyFrag = shared.shareUrl.split('#k=')[1];
+      assert.equal(keyFrag.length, 43);
+
+      // Verify HTTP POST saw Authorization, X-TTL-Seconds, X-Max-Downloads, PIVAULT1 ciphertext, and ZERO #k= or plaintext!
+      assert.equal(capturedHttp.length, 1);
+      const postReq = capturedHttp[0];
+      assert.equal(postReq.headers.authorization, `Bearer ${testBearer}`);
+      assert.equal(postReq.headers['x-ttl-seconds'], '604800');
+      assert.equal(postReq.headers['x-vault-ttl'], '604800');
+      assert.equal(postReq.headers['x-max-downloads'], '2');
+      assert.equal(postReq.headers['x-vault-max-downloads'], '2');
+      assert.equal(postReq.url.includes('#'), false);
+      assert.equal(postReq.url.includes(keyFrag), false);
+      assert.equal(JSON.stringify(postReq.rawHeaders).includes(keyFrag), false);
+      assert.equal(postReq.body.includes(Buffer.from('MCP_ZERO_KNOWLEDGE_ROUNDTRIP_SENTINEL_2026')), false);
+
+      // 9f. Existing output file (force: false) & symlink target MUST fail BEFORE hitting network!
+      const existingOut = path.join(tmpDir, 'already_exists.bin');
+      fs.writeFileSync(existingOut, 'DO_NOT_OVERWRITE');
+      const noOverwrite = await netClient.request('tools/call', {
+        name: 'pivault_fetch_share',
+        arguments: { share_url: shared.shareUrl, output_path: existingOut }
+      });
+      assert.equal(noOverwrite.result.isError, true);
+      assert.equal(capturedHttp.length, 1, 'Refused output_path must not burn a read on the server');
+
+      const symShareOut = path.join(tmpDir, 'sym_share_out.bin');
+      fs.symlinkSync(path.join(tmpDir, 'sym_share_target'), symShareOut);
+      const symFetch = await netClient.request('tools/call', {
+        name: 'pivault_fetch_share',
+        arguments: { share_url: shared.shareUrl, output_path: symShareOut, force: true }
+      });
+      assert.equal(symFetch.result.isError, true);
+      assert.equal(capturedHttp.length, 1, 'Symlink output_path must not burn a read on the server');
+
+      // 9g. Full E2E pivault_fetch_share -> bit-exact plaintext, 0600 mode, ZERO #k= in HTTP GET!
+      const fetchedOut = path.join(tmpDir, 'fetched-share.txt');
+      const fetchResp = await netClient.request('tools/call', {
+        name: 'pivault_fetch_share',
+        arguments: { share_url: shared.shareUrl, output_path: fetchedOut }
+      });
+      assert.equal(fetchResp.result.isError, false, `pivault_fetch_share failed: ${fetchResp.result.content[0].text}`);
+      const fetched = fetchResp.result.structuredContent;
+      assert.equal(fetched.verified, true);
+      assert.equal(fetched.plaintext_sha256, shareSrcSha256);
+      assert.equal(fetched.downloadsRemaining, 1);
+      assert.equal(sha256File(fetchedOut), shareSrcSha256);
+      assert.equal(fs.statSync(fetchedOut).mode & 0o777, 0o600);
+
+      assert.equal(capturedHttp.length, 2);
+      const getReq = capturedHttp[1];
+      assert.equal(getReq.method, 'GET');
+      assert.equal(getReq.url, `/api/v1/blobs/${shared.blobId}`);
+      assert.equal(getReq.url.includes('#'), false);
+      assert.equal(getReq.url.includes(keyFrag), false);
+      assert.equal(JSON.stringify(getReq.rawHeaders).includes(keyFrag), false);
+
+      assert.equal(netClient.stderr, '', `Unexpected netClient stderr: ${netClient.stderr}`);
+      console.log('  [PASS] Offline gate, SSRF block, O_NOFOLLOW/O_EXCL confinement, zero-#k= wire audit & E2E share round-trip verified!');
+    } finally {
+      await netClient.close();
+      await new Promise((resolve) => mockServer.close(resolve));
+    }
+
     assert.equal(client.stderr, '', `Unexpected stderr output: ${client.stderr}`);
     console.log('\n=========================================================================');
-    console.log('ALL 8 MCP HARDENING & C11 CROSS-INTEROP CHECKS PASSED WITH ZERO FAILURES.');
+    console.log('ALL 9 MCP HARDENING, SHARE-LINK & C11 CROSS-INTEROP CHECKS PASSED.');
     console.log('=========================================================================');
   } finally {
     await client.close();

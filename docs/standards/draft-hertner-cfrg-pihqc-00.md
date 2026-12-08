@@ -29,9 +29,9 @@ keyword:
 
 --- abstract
 
-This document specifies **pi-HQC**, a family of post-quantum code-based Key Encapsulation Mechanisms (KEMs) (`pi-HQC-128`, `pi-HQC-192`, and `pi-HQC-256`) targeting NIST security categories 1, 3, and 5. Built directly atop the Hamming Quasi-Cyclic (HQC) framework selected by NIST (NIST IR 8545), pi-HQC masks ciphertext error vectors using a public, ciphertext-bound coordinate permutation derived via exact Lemire 32-bit rejection-sampled partial Fisher-Yates over `W_det`-sized primitive-root-2 prime rings with weight law `w_r = w, w_e = 2*w`. This design eliminates secret weak keys unconditionally, achieves machine-checked worst-case Decryption Failure Rate (DFR) strictly below `2^-129.43`, `2^-192.75`, and `2^-256.58` in Lean 4.36.0, requires zero additional ciphertext bytes for the permutation, and preserves an exact zero-loss IND-CPA reduction to parity-constrained Quasi-Cyclic Syndrome Decoding (`2-QCSD-Parity` and `3-QCSD-Parity`).
+This document specifies **pi-HQC**, a family of post-quantum code-based Key Encapsulation Mechanisms (KEMs) (`pi-HQC-128`, `pi-HQC-192`, and `pi-HQC-256`) targeting NIST security categories 1, 3, and 5. Built directly atop the Hamming Quasi-Cyclic (HQC) framework selected by NIST (NIST IR 8545), pi-HQC masks ciphertext error vectors using a public, ciphertext-bound coordinate permutation derived via exact Lemire 32-bit rejection-sampled partial Fisher-Yates over `W_det`-sized primitive-root-2 prime rings with weight law `w_r = w, w_e = 2*w`. This design eliminates secret weak keys unconditionally, achieves machine-checked worst-case inner-block decryption failure (`>= delta + 1` of `n_1` `RM(1,7)^5` blocks failing ML decoding) strictly below `2^-129`, `2^-192`, and `2^-256` (exact rational bounds `< 2^-129.43`, `< 2^-192.75`, and `< 2^-256.58`) across all valid fixed keys under a uniform random permutation (`SHAKE256` ROM) in Lean 4.36.0, requires zero additional ciphertext bytes for the permutation, and preserves an exact zero-loss IND-CPA reduction to parity-constrained Quasi-Cyclic Syndrome Decoding (`2-QCSD-Parity` and `3-QCSD-Parity`). Outer Reed-Solomon decoding, C11/JS code correspondence, computational `2/3-QCSD-Parity` hardness, and compiled timing/side-channel behavior lie outside the Lean 4 proof.
 
-This document also specifies the **Triple-Hybrid Composite KEM (`X25519-MLKEM1024-piHQC256`)** and the streaming authenticated **`.pivault`** file container format (`PIVAULT1`) for immediate defense-in-depth deployment combining classical elliptic curves, NIST FIPS 203 module lattices, and code-based cryptography.
+This document also specifies the **Triple-Hybrid Composite KEM (`X25519-MLKEM1024-piHQC256`)** and the streaming authenticated **`.pivault`** file container format (`PIVAULT1`), pairing the new research construction `pi-HQC-256` with `X25519` and `NIST FIPS 203 ML-KEM-1024` in a defense-in-depth suite designed to remain confidential if two of the three key-establishment algorithms break, provided the third, keys, and devices remain uncompromised.
 
 --- middle
 
@@ -39,7 +39,7 @@ This document also specifies the **Triple-Hybrid Composite KEM (`X25519-MLKEM102
 
 Post-quantum cryptographic migration benefits substantially from cryptographic diversity across distinct mathematical hardness assumptions. While ML-KEM (NIST FIPS 203) provides highly compact module-lattice key encapsulation, code-based KEMs offer an independent fallback immune to algebraic lattice attacks.
 
-Classic McEliece achieves exact zero DFR (`0`) but requires public keys between 261 KB and 1.36 MB. Standard HQC achieves compact keys (2.2 KB to 7.2 KB), but its raw cyclic ring formulation admits concrete valid-weight weak keys (for example, contiguous-burst keys experiencing 98.00% empirical DFR in NIST HQC-128) and lacks an unconditional worst-case DFR proof.
+Classic McEliece achieves exact zero DFR (`0`) but requires public keys between 261 KB and 1.36 MB. Standard HQC achieves compact keys (2.2 KB to 7.2 KB), but its raw cyclic ring formulation lacks an unconditional worst-case DFR proof and admits concrete valid-weight weak keys: for example, one deliberately structured adversarial contiguous-burst key triggers `392 / 400` (`98.00%`) decryption failures in NIST HQC-128 vs `0 / 400` on random keys. Although honest HQC `KeyGen` hits such structured keys with negligible probability, eliminating weak keys unconditionally removes weak-key proof gaps in IND-CCA reductions and defends against maliciously chosen keys.
 
 `pi-HQC` bridges this gap by applying a deterministic, public, `u`-bound coordinate permutation `pi in S_n` to HQC's ciphertext masking over prime primitive-root-2 rings sized so that the deterministic worst-case error weight `W_det = 2*w*w_r + w_e` satisfies `W_det / n` in `[0.338, 0.356]`. Public keys span `3,401 B` to `12,391 B` (`70.7x` to `109.6x` smaller than Classic McEliece) with zero extra ciphertext bytes for `pi`.
 
@@ -106,7 +106,7 @@ Every SHAKE256 and SHA3-512 call MUST absorb an explicit ASCII domain tag follow
 | Public polynomial `h` | `SHAKE256` | `"h" \|\| param_id \|\| seed_ek` | `n_bytes` (high padding bits masked to 0) |
 | Secret key `(x, y)` | `SHAKE256` | `"sk" \|\| param_id \|\| seed_dk` | Sequential `SampleFixedWeight(w)` twice |
 | Noise `(r_1, r_2, e)` | `SHAKE256` | `"noise" \|\| param_id \|\| m \|\| ek \|\| salt` | Sequential `SampleFixedWeight(w_r, w_r, w_e)` |
-| Public permutation `pi` | `SHAKE256` | `"perm" \|\| param_id \|\| u \|\| salt \|\| ek` | Unbiased partial Fisher-Yates (`n_code` indices) |
+| Public permutation `pi` | `SHAKE256` | `"perm" \|\| param_id \|\| u_bytes \|\| salt \|\| ek` | Unbiased partial Fisher-Yates (`n_code` indices) |
 | Valid shared secret `K` | `SHA3-512` | `"key" \|\| param_id \|\| m \|\| u \|\| v \|\| salt` | First 32 bytes |
 | Rejection secret `K_rej` | `SHA3-512` | `"rej" \|\| param_id \|\| sk_rej \|\| u \|\| v \|\| salt` | First 32 bytes |
 
@@ -125,27 +125,29 @@ To sample a secret polynomial of exact Hamming weight `t` in `{0, ..., n - 1}` f
 
 ## 4.3. Exact Lemire 32-Bit Rejection-Sampled Partial Fisher-Yates (`UnbiasedFisherYates`)
 
-Because `(u, salt, ek)` are strictly public inputs in both `Encaps` and `Decaps`, `pi` MUST be sampled with **exact zero statistical bias** using Lemire's 32-bit rejection method:
+Because `(u_bytes, salt, ek)` are strictly public inputs in both `Encaps` and `Decaps` (where `u_bytes` is the canonical `n_bytes` little-endian encoding of `u` with unused high bits masked to `0`), `pi` MUST be sampled with **exact zero statistical bias** using Lemire's 32-bit rejection method (matching `c/src/gf2x.c` bit-for-bit):
 
 1. Initialize an array `pool[0 .. n - 1]` with `pool[i] = i`.
-2. Initialize a byte-buffered little-endian `uint32` stream reading sequentially from `XOF("perm" || param_id || u || salt || ek)`.
+2. Initialize a byte-buffered little-endian `uint32` stream reading sequentially from `XOF("perm" || param_id || u_bytes || salt || ek)`. (Buffering `544`-byte = `4 * 136`-byte = `136` `uint32` blocks, as in `c/src/gf2x.c`, is bit-for-bit identical to squeezing 4 bytes per draw because `SHAKE256` is a sequential byte stream.)
 3. For `i = 0` to `n_code - 1`:
-   - Let `range = n - i`.
+   - Let `range = n - i` (`1 <= range < 2^32`).
    - Execute `LemireU32(stream, range)`:
      ```
      x = NextLittleEndianU32(stream)
      m = uint64(x) * uint64(range)
-     l = uint32(m)                  // low 32 bits
-     if l < range:
-         t = uint32(0 - range) % range
+     l = uint32(m)                     // low 32 bits: (x * range) mod 2^32
+     if l < range:                     // fast-path guard (always holds when l < t since t < range)
+         t = uint32(0 - range) % range // unsigned 32-bit ((2^32 - range) mod range) = 2^32 mod range
          while l < t:
              x = NextLittleEndianU32(stream)
              m = uint64(x) * uint64(range)
              l = uint32(m)
-     offset = uint32(m >> 32)       // high 32 bits in [0, range - 1]
+     offset = uint32(m >> 32)          // high 32 bits: floor((x * range) / 2^32) in [0, range - 1]
      ```
    - Set `j = i + offset` and swap `pool[i]` with `pool[j]`.
 4. Output `perm[0 .. n_code - 1] = pool[0 .. n_code - 1]`.
+
+**Exact Rejection Threshold and Unbiasedness Proof:** In unsigned 32-bit arithmetic, `uint32(0 - range)` equals `2^32 - range`, so the final modular reduction `% range` sets `t = ((2^32 - range) mod range) = 2^32 mod range` with `0 <= t < range`. Writing `2^32 = q * range + t` where `q = floor(2^32 / range)`, for every bucket `k in {0, ..., range - 1}` the acceptance condition `floor(x * range / 2^32) = k` and `(x * range) mod 2^32 >= t` is equivalent to `x * range in [k * 2^32 + t, (k + 1) * 2^32)`. Because this interval has exact length `2^32 - t = q * range`, it contains exactly `q` multiples of `range` for every `k`, making `offset` mathematically uniform on `{0, ..., range - 1}` (exact 0.0 TV bias in the ROM), with per-step rejection probability `t / 2^32 < range / 2^32 <= n / 2^32 < 0.00231%`. Because `t < range`, the `if l < range` check skips the modulo division whenever `l >= range` with zero change to the acceptance region `l >= t`.
 
 Applying `Trunc_{n_code}(pi(z))` to an `n`-bit vector `z` sets output bit `k` (`0 <= k < n_code`) to bit `perm[k]` of `z`. Implementations MUST extract and insert bits using branchless bitwise operations (public index `perm[k]`, zero secret-dependent branches).
 
@@ -229,7 +231,7 @@ Deterministic KATs are generated by initializing a `SHAKE256` DRBG with the exac
 
 # 7. Triple-Hybrid Composite KEM (`X25519-MLKEM1024-piHQC256`) and `.pivault` Format
 
-For defense-in-depth deployment across three independent hardness assumptions (classical Curve25519 ECDLP, NIST FIPS 203 Module-LWE, and code-based QCSD), this document defines the composite suite **`X25519-MLKEM1024-piHQC256`** (`suite_id = 0x0105`):
+For defense-in-depth deployment across three independent hardness assumptions (classical Curve25519 ECDLP, NIST FIPS 203 Module-LWE, and code-based QCSD), this document defines the composite suite **`X25519-MLKEM1024-piHQC256`** (`suite_id = 0x0105`), pairing the new research construction `pi-HQC-256` with `X25519` and `FIPS 203 ML-KEM-1024`. The composite suite is designed to remain confidential if two of the three key-establishment algorithms break, provided the third, keys, and devices remain uncompromised.
 
 ## 7.1. Composite Key and Ciphertext Wire Layout
 
@@ -289,10 +291,12 @@ Let `header_hash = SHA3-256(hdr[0..19654])`. The payload consists of one or more
 
 # 8. Security Considerations
 
-1. **Hybrid-First Deployment:** Implementers SHOULD deploy `pi-HQC` in hybrid combination with `X25519` and `ML-KEM` (such as `X25519-MLKEM1024-piHQC256`) until the `w_r = w, w_e = 2*w` regime and `u`-bound permutation construction have undergone multi-year public cryptanalysis.
-2. **Mandatory `u`-Binding:** Omitting `u` from the seed of `pi` invalidates the multi-query `SFO^notperp_m` reduction by enabling `salt`-pinning attacks. Implementations MUST bind `u`, `salt`, and `ek` exactly as specified in Section 4.1.
-3. **Mandatory Zero-Bias Sampling of `pi`:** Naive modulo reduction without Lemire rejection introduces statistical bias exceeding `2^-128` and invalidates the worst-case DFR proof.
-4. **Constant-Time Execution:** All operations on `(x, y)`, `(r_1, r_2, e)`, `m'`, and ciphertext comparison MUST execute without secret-dependent branches or secret-dependent memory lookups, and compiled binaries SHOULD be audited against compiler-reintroduced branches (cf. ePrint 2026/693).
+1. **Hybrid-First Deployment:** `pi-HQC-256` is a new research construction. Implementers SHOULD deploy `pi-HQC` in hybrid combination with `X25519` and `FIPS 203 ML-KEM` (such as `X25519-MLKEM1024-piHQC256`, designed to remain confidential if two of the three key-establishment algorithms break, provided the third, keys, and devices remain uncompromised) until the `w_r = w, w_e = 2*w` regime and `u`-bound permutation construction have undergone multi-year public cryptanalysis.
+2. **Exact Lean 4 Proof Scope:** The companion Lean 4.36.0 formalization proves ring primality, `ord_n(2) = n - 1`, `GF(2)` cyclotomic irreducibility, and worst-case inner-block decryption failure (`>= delta + 1` of `n_1` `RM(1,7)^5` blocks failing ML decoding `< 2^-129 / 2^-192 / 2^-256`) across all valid fixed keys under an exact uniform random permutation (`SHAKE256` ROM). Outer Reed-Solomon decoding, C11/JS code correspondence, computational hardness (`2/3-QCSD-Parity`), FO/QROM reductions, and compiled timing/side-channel behavior lie outside the Lean 4 proof.
+3. **Mandatory `u`-Binding:** Omitting `u_bytes` from the seed of `pi` invalidates the multi-query `SFO^notperp_m` reduction by enabling `salt`-pinning attacks. Implementations MUST bind `u_bytes`, `salt`, and `ek` exactly as specified in Section 4.1.
+4. **Mandatory Zero-Bias Sampling of `pi`:** Naive modulo reduction without Lemire rejection (or omitting the final `% range` in `t = uint32(0 - range) % range`) breaks bit-exact interoperability or introduces statistical bias exceeding `2^-128`, invalidating the worst-case DFR proof.
+5. **Constant-Time Execution:** All operations on `(x, y)`, `(r_1, r_2, e)`, `m'`, and ciphertext comparison MUST execute without secret-dependent branches or secret-dependent memory lookups. In the reference library `libpihqc.a`, constant-time execution is a C11 source-level design property not yet backed by automated `dudect` or `ctgrind` CI checks; compiled binaries SHOULD be audited against compiler-reintroduced branches (cf. ePrint 2026/693).
+6. **`.pivault` Metadata and Authentication Boundaries:** The `.pivault` container header includes a **stable recipient fingerprint (`pk_hash`, offset 16, 32 bytes) in the clear**, enabling observers to correlate containers encrypted to the same recipient public key (no recipient anonymity). Moreover, `.pivault` provides authenticated confidentiality under the ephemeral shared secret and includes **no sender signature**; anyone possessing a recipient's public key can seal a valid `.pivault` container addressed to that recipient. Applications requiring sender authentication or non-repudiation MUST apply a separate digital signature.
 
 ---
 

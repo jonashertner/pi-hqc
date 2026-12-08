@@ -1,0 +1,208 @@
+{
+  "schema_version": "1.0.0",
+  "project": "pi-hqc-lean",
+  "site_version": "1.0.2",
+  "spec_date": "2026-12-08",
+  "governance": "Brave New Foundation (in formation, draft Swiss nonprofit statutes published)",
+  "license": "CC0-1.0",
+  "paper_g_eprint": "IACR ePrint xxxx/113953 (submitted, awaiting ePrint ID assignment)",
+  "release_url": "https://github.com/jonashertner/pi-hqc/releases/tag/v1.0.1",
+  "zenodo_version_doi": "https://doi.org/10.5281/zenodo.24980747",
+  "zenodo_concept_doi": "https://doi.org/10.5281/zenodo.24980746",
+  "repository_lean_url": "https://github.com/jonashertner/pi-hqc/tree/main/lean",
+  "deepmind_formal_papers_pr": "https://github.com/google-deepmind/formal-papers-2026/pull/24",
+  "deepmind_pr_status": "open, pending review",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "total_modules": 11,
+  "total_loc": 4071,
+  "fresh_rebuild_seconds": 9.79,
+  "compiler_options": {
+    "warningAsError": true,
+    "autoImplicit": false,
+    "relaxedAutoImplicit": false,
+    "warn_sorry": true
+  },
+  "pure_kernel_hygiene": {
+    "sorry_count": 0,
+    "custom_axiom_count": 0,
+    "native_decide_count": 0,
+    "set_option_count": 0,
+    "floating_point_ops": 0,
+    "allowed_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  "modules": [
+    {
+      "path": "lean/PiHqc.lean",
+      "loc": 18,
+      "role": "Root public export barrel re-exporting all 10 library modules",
+      "key_theorems": []
+    },
+    {
+      "path": "lean/PiHqc/TriangleWeight.lean",
+      "loc": 212,
+      "role": "Pillar 1: Cyclic ring algebra, decapsulation error cancellation, deterministic worst-case weight ceiling W_det = 2*w*w_r + w_e",
+      "key_theorems": [
+        "PiHqc.piHqc_decaps_error_cancel",
+        "PiHqc.hammingWeight_add_le",
+        "PiHqc.hammingWeight_conv_le",
+        "PiHqc.piHqc_error_weight_le"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/UniformPermLaw.lean",
+      "loc": 460,
+      "role": "Pillar 2: Exact S_n orbit-stabilizer fiber bijection pushing Unif(S_n) onto exact Hamming weight slice W",
+      "key_theorems": [
+        "PiHqc.permFiberEquiv",
+        "PiHqc.card_perm_fiber_eq",
+        "PiHqc.permProb_pushforward_eq_weightSliceProb"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/LymChebyshevNA.lean",
+      "loc": 654,
+      "role": "Pillar 4: Local-LYM weight-slice monotonicity, 1D Chebyshev anti-monotone inequality, and multi-block Negative Upper Orthant Dependence (NUOD) with exact constant C = 1",
+      "key_theorems": [
+        "PiHqc.lym_monotone_layer_prob_mono",
+        "PiHqc.chebyshev_sum_anti_mono_on",
+        "PiHqc.nuod_two_disjoint_monotone",
+        "PiHqc.nuod_finset_disjoint_monotone",
+        "PiHqc.monotone_weight_slice_prob_mono_W"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/LinearCodeMonotone.lean",
+      "loc": 925,
+      "role": "Pillar 3: Binary linear code ML monotonicity, odd-m Walsh-Hadamard Parseval all-ones elimination for RM(1,7)^m, and exact 1-block hypergeometric union bound (factor 254)",
+      "key_theorems": [
+        "PiHqc.linearCodeMLFail_isMonotone",
+        "PiHqc.parseval_rm7",
+        "PiHqc.all_ones_elim_odd_m",
+        "PiHqc.rmCodeMLFail_iff_weight64_odd_m",
+        "PiHqc.rmMLBlockDecodeFail_implies_linearCodeMLFail",
+        "PiHqc.weightSliceProb_rmBlockFail_le"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/MasterTheorem.lean",
+      "loc": 390,
+      "role": "End-to-end generic and RM(1,7)^m unconditional worst-case DFR master theorems over arbitrary transmitted codewords and deterministic ML tie-breakers",
+      "key_theorems": [
+        "PiHqc.weightSliceProb_outerDecodeFail_le",
+        "PiHqc.piHqc_unconditional_generic_dfr",
+        "PiHqc.piHqc_unconditional_worstCase_dfr",
+        "PiHqc.piHqc_unconditional_mlDecoder_dfr",
+        "PiHqc.contiguousBlocks_disjoint"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/PrattPrimality.lean",
+      "loc": 466,
+      "role": "Structural powModAux, recursive Pratt/Lucas primality + primitive-root-2 trees, and GF(2) cyclotomic irreducibility of Phi_n(X) for n in {26947, 59083, 98869}",
+      "key_theorems": [
+        "PiHqc.lucas_prime_and_orderOf",
+        "PiHqc.prime_and_orderOf_two_26947",
+        "PiHqc.prime_and_orderOf_two_59083",
+        "PiHqc.prime_and_orderOf_two_98869",
+        "PiHqc.cyclotomic_irreducible_zmod2_of_orderOf_two",
+        "PiHqc.cyclotomic_26947_irreducible_zmod2",
+        "PiHqc.cyclotomic_59083_irreducible_zmod2",
+        "PiHqc.cyclotomic_98869_irreducible_zmod2"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/HypergeomCert.lean",
+      "loc": 481,
+      "role": "Pillar 5: Balanced binary-splitting rangeProdAux falling factorials, geometric hypergeometric tail upper bound, and two-step pure-kernel dyadic certifiers",
+      "key_theorems": [
+        "PiHqc.rangeProdAux_eq_descFactorial",
+        "PiHqc.choose_eq_of_rangeProdAux",
+        "PiHqc.hypergeomTerm_eq_descFactorial",
+        "PiHqc.hypergeomTailProb_le_geometric",
+        "PiHqc.cert_p_blk_dyadic",
+        "PiHqc.cert_outer_dfr_lt"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/Cert128.lean",
+      "loc": 174,
+      "role": "Complete Level 1 pure-kernel certificate (n=26947, W_det=9112, DFR < 2^-129 and < 2^-128)",
+      "key_theorems": [
+        "PiHqc.piHqc128_p_blk_le",
+        "PiHqc.piHqc128_unconditional_mlDecoder_dfr_lt_129",
+        "PiHqc.piHqc128_certified"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/Cert192.lean",
+      "loc": 142,
+      "role": "Complete Level 3 pure-kernel certificate (n=59083, W_det=20604, DFR < 2^-192)",
+      "key_theorems": [
+        "PiHqc.piHqc192_p_blk_le",
+        "PiHqc.piHqc192_unconditional_mlDecoder_dfr_lt",
+        "PiHqc.piHqc192_certified"
+      ]
+    },
+    {
+      "path": "lean/PiHqc/Cert256.lean",
+      "loc": 149,
+      "role": "Complete Level 5 pure-kernel certificate (n=98869, W_det=35112, DFR < 2^-256)",
+      "key_theorems": [
+        "PiHqc.piHqc256_p_blk_le",
+        "PiHqc.piHqc256_unconditional_mlDecoder_dfr_lt",
+        "PiHqc.piHqc256_certified"
+      ]
+    }
+  ],
+  "verified_axiom_audit": [
+    {"theorem": "PiHqc.piHqc_decaps_error_cancel", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.piHqc_error_weight_le", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.permProb_pushforward_eq_weightSliceProb", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.nuod_finset_disjoint_monotone", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.all_ones_elim_odd_m", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.piHqc_unconditional_mlDecoder_dfr", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.piHqc128_certified", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.piHqc192_certified", "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+    {"theorem": "PiHqc.piHqc256_certified", "axioms": ["propext", "Classical.choice", "Quot.sound"]}
+  ],
+  "bundled_certificate_conjuncts": [
+    "Nat.Prime n",
+    "orderOf (2 : ZMod n) = n - 1",
+    "Irreducible (Polynomial.cyclotomic n (ZMod 2))",
+    "Worst-case tie-failure outerDecodeFail < 1 / 2^129 (Level 1), < 1 / 2^192 (Level 3), < 1 / 2^256 (Level 5) universally quantified over all intra-block layouts eB and all (x, y, r1, r2, e) within weight budgets",
+    "Actual ML decoding failure outerMLDecodeFail < 1 / 2^129 (Level 1), < 1 / 2^192 (Level 3), < 1 / 2^256 (Level 5) universally quantified over all eB, all (x, y, r1, r2, e), all transmitted codewords cw, and all deterministic tie-breakers tieRank"
+  ],
+  "nine_raw_cyclic_barriers": [
+    {"id": "C1", "summary": "Weight-conditioned non-exchangeability (n=11) and support entropy singularity on HQC-256 (7140.0 < 9141.4 bits)"},
+    {"id": "C2", "summary": "Exact positive raw-cyclic covariance at (11,2,3,2): Cov(e'_i, e'_j) = +2020919/49825153125 > 0 (Lean 4 Paper F)"},
+    {"id": "C3", "summary": "Exact Cov((U xor E)_0, (U xor E)_1) = +1/4 > 0 at n=2 refuting Strong Rayleigh / NA under mod-2 XOR (Lean 4 Paper F)"},
+    {"id": "C4", "summary": "Global good-key impossibility via stride-128 overlap lambda_128 on all 3 NIST sets (L_C4 = 22/31/40)"},
+    {"id": "C5+", "summary": "Single-sum relaxation misses targets by +35.6 / +43.4 / +84.0 bits even under exact S_n negative correlation"},
+    {"id": "C6", "summary": "Worst-case tie-breaking fails under i.i.d. BSC(p*) alone (2^-127.29 / 2^-188.23 / 2^-251.73)"},
+    {"id": "C7", "summary": "1-line Jensen Walsh-Hadamard blowup >= 2^+171.36 at official RM(1,7)^5 codeword on HQC-192 (2^+41.83 / 2^+89.84 on 128/256)"},
+    {"id": "C8", "summary": "Exact 2^13 FWHT refutation of universal C_CSR <= 1 at (13,2,2,2) in sparse negative-covariance regime (1.218x 2-block, 1.429x raw)"},
+    {"id": "C9", "summary": "Typical-key cosine-wave state z* inflates shift-overlap variance 6.93x-8.54x, blowing up cyclic HE supermartingale by +150.5 / +218.3 / +366.2 bits"}
+  ],
+  "what_lean_4_proves": [
+    "Exact finite-set worst-case inner-block DFR (< 2^-129, < 2^-192, < 2^-256) across all valid fixed keys and noise triples within weight budgets over uniform Equiv.Perm (Fin n).",
+    "Cyclic ring decapsulation cancellation, W_det = 2*w*w_r + w_e, RM(1,7)^5 ML monotonicity, odd-m Parseval all-ones elimination, multi-block NUOD (C = 1), and Pratt/Lucas primality + GF(2) cyclotomic irreducibility.",
+    "Pure Lean 4.36.0 kernel verification with strictly [propext, Classical.choice, Quot.sound] and 0 sorry / 0 custom axiom / 0 native_decide."
+  ],
+  "what_remains_outside_lean_4": [
+    "SHAKE256 random-oracle bridge from Lemire Fisher-Yates to ideal uniform Equiv.Perm (Fin n).",
+    "Outer shortened Reed-Solomon RS[n_1, k_rs] Berlekamp-Massey/Chien/Forney algebraic decoder over GF(256).",
+    "Equivalence between the Lean 4 mathematical model and the C11 or JavaScript implementations.",
+    "Computational hardness assumptions (2/3-QCSD-Parity, X25519, ML-KEM-1024) and QROM FO reductions.",
+    "Compiled binary timing, cache, power, and EM side channels (automated dudect/ctgrind are not yet in CI)."
+  ],
+  "explicit_scope_boundaries": [
+    "Outer shortened RS[n_1, k_rs] Berlekamp-Massey/Chien/Forney algebraic decoder over GF(256) is not yet mechanized in Lean 4 (empirically verified across 1,500 trials up to exact delta).",
+    "SHAKE256 ROM bridge, IND-CPA (2-QCSD-Parity + 3-QCSD-Parity), and u-bound SFO^notperp_m QROM reductions are human proofs in Paper G (23 pages), not mechanized in Lean 4.",
+    "C11 and JS code equivalence and compiled-binary side-channel verification (dudect/ctgrind, cf. ePrint 2026/693) are outside Lean 4 and not yet in CI.",
+    "Proving raw-cyclic SatisfiesCSR without pi on unmodified NIST HQC remains open."
+  ]
+}
